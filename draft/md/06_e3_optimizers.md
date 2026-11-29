@@ -1,87 +1,42 @@
-# 6. E3 — optimizer asymmetry: advection, diffusion, and separation
+# 6. Experiment 3: How SGD, Adam, and AdamW Grow Weight Norms
 
-We registered prediction P9: because the post-separation radial gradient is
-small but persistently signed, Adam normalizes magnitude away and therefore
-allocates a larger share of its realized step budget to the radial direction
-than SGD ($\rho_{\mathrm{step}}(\mathrm{Adam}) > 1.5\times \rho_{\mathrm{step}}(\mathrm{SGD})$).
-Direct measurement across learning rates — logging both per-step
-$\rho_{\mathrm{step}}$, epoch-displacement $\rho_{\mathrm{disp}}$, and the
-exact advection/diffusion identity
-$\Delta\|W\|_F^2 = 2\langle W, \Delta W\rangle_F + \|\Delta W\|_F^2$ —
-reveals a sharp split between separated and unseparated regimes and corrects a
-subtle pitfall in reading $\rho_{\mathrm{disp}}$ alone.
+In Experiment 2, baseline Adam ended with worse calibration than baseline SGD ($0.0163$ versus $0.0094$ ECE at similar test accuracy) and leaked aggressively through the hidden layer when the head was constrained. A natural hypothesis is that because the post-separation radial gradient is small but persistently signed, Adam's per-coordinate normalization cancels out the decaying gradient magnitude and pushes the iterate further along the radial direction than SGD does.
+
+To test this mechanism directly, we train the MNIST MLP for 80 epochs across three seeds using SGD ($\mathrm{lr} \in \{0.05, 0.1\}$), Adam ($\mathrm{lr} \in \{10^{-4}, 3 \times 10^{-4}, 10^{-3}\}$), and AdamW with default weight decay $0.01$ ($\mathrm{lr} \in \{10^{-4}, 3 \times 10^{-4}, 10^{-3}\}$). Rather than relying on a single summary statistic, we log four complementary quantities in the final quarter of training: per-step realized radiality $\rho_{\mathrm{step}}$, epoch-displacement radiality $\rho_{\mathrm{disp}}$, the exact step-level and epoch-level advection and diffusion terms from Section 2.5 ($\|W + \Delta W\|_F^2 - \|W\|_F^2 = 2\langle W, \Delta W\rangle_F + \|\Delta W\|_F^2$), and the softmax shift-null fraction along $\mathbf{1}u^\top$.
 
 ![Figure 4: optimizer asymmetry and measured advection vs. diffusion](fig_e3_optimizer.png)
 
-**Figure 4.** Same MNIST MLP, 80 epochs, seeds $\{0,1,2\}$; SGD
-$\mathrm{lr} \in \{0.05, 0.1\}$, Adam and AdamW
-$\mathrm{lr} \in \{10^{-4}, 3\times 10^{-4}, 10^{-3}\}$. **A.** Epoch-displacement
-$\rho_{\mathrm{disp}}$ over training. **B.** Exact epoch-level decomposition
-$\Delta\|W\|_F^2 = 2\langle W, \Delta W_{\mathrm{ep}}\rangle + \|\Delta W_{\mathrm{ep}}\|^2$
-in the final quarter. **C.** Head norm $\|W\|_F$ trajectories.
+*Figure 4.* Optimizer comparison on the MNIST MLP (80 epochs, 3 seeds). (A) Epoch-displacement radial fraction $\rho_{\mathrm{disp}}$ over training. (B) Exact epoch-level decomposition $\Delta\|W\|_F^2 = 2\langle W, \Delta W_{\mathrm{ep}}\rangle_F + \|\Delta W_{\mathrm{ep}}\|_F^2$ averaged over the final quarter. (C) Head norm $\|W\|_F$ trajectories.
 
-| opt | lr | final err | $\rho_{\mathrm{disp}}$ | $\rho_{\mathrm{step}}$ | $\Delta\|W\|^2$/ep | adv (step) | diff (step) | adv (ep) | diff (ep) | shift% | ECE |
+| Optimizer | lr | Final train err | $\rho_{\mathrm{disp}}$ | $\rho_{\mathrm{step}}$ | $\Delta\|W\|_F^2$/ep | Adv (step) | Diff (step) | Adv (ep) | Diff (ep) | Shift % | Test ECE |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| sgd | 0.05 | 0.00000 | 0.782 ± 0.011 | 0.00127 | +0.473 | +0.472 | +0.002 | +0.473 | +0.001 | 0.32% | 0.0085 |
-| sgd | 0.1 | 0.00000 | 0.831 ± 0.006 | 0.00153 | +0.413 | +0.413 | +0.001 | +0.413 | +0.000 | 0.27% | 0.0094 |
-| adam | 1e-4 | 0.00000 | **0.755 ± 0.005** | **0.02640** | **+1.013** | **+1.012** | +0.000 | **+1.007** | +0.005 | 3.41% | 0.0112 |
-| adam | 3e-4 | 0.00000 | 0.376 ± 0.045 | **0.01622** | +0.516 | +0.513 | +0.003 | +0.502 | +0.014 | 4.17% | 0.0124 |
-| adam | 1e-3 | **0.00141** | 0.003 ± 0.000 | 0.00043 | +1.077 | **+1.035** | +0.042 | **+0.706** | +0.370 | 6.73% | 0.0163 |
-| adamw | 1e-4 | 0.00000 | 0.745 ± 0.005 | 0.02422 | +0.972 | +0.972 | +0.000 | +0.967 | +0.005 | 3.42% | 0.0109 |
-| adamw | 3e-4 | 0.00000 | 0.191 ± 0.011 | 0.00620 | +0.446 | +0.443 | +0.003 | +0.428 | +0.018 | 4.23% | 0.0124 |
-| adamw | 1e-3 | 0.00034 | 0.100 ± 0.140 | 0.02859 | +0.305 | +0.268 | +0.037 | **−0.003** | **+0.307** | 7.06% | 0.0140 |
+| SGD | $0.05$ | $0.00000$ | $0.782 \pm 0.011$ | $0.00127$ | $+0.473$ | $+0.472$ | $+0.002$ | $+0.473$ | $+0.001$ | $0.32\%$ | $0.0085$ |
+| SGD | $0.1$ | $0.00000$ | $0.831 \pm 0.006$ | $0.00153$ | $+0.413$ | $+0.413$ | $+0.001$ | $+0.413$ | $+0.000$ | $0.27\%$ | $0.0094$ |
+| Adam | $10^{-4}$ | $0.00000$ | $0.755 \pm 0.005$ | $0.02640$ | $+1.013$ | $+1.012$ | $+0.000$ | $+1.007$ | $+0.005$ | $3.41\%$ | $0.0112$ |
+| Adam | $3\times 10^{-4}$ | $0.00000$ | $0.376 \pm 0.045$ | $0.01622$ | $+0.516$ | $+0.513$ | $+0.003$ | $+0.502$ | $+0.014$ | $4.17\%$ | $0.0124$ |
+| Adam | $10^{-3}$ | $0.00141$ | $0.003 \pm 0.000$ | $0.00043$ | $+1.077$ | $+1.035$ | $+0.042$ | $+0.706$ | $+0.370$ | $6.73\%$ | $0.0163$ |
+| AdamW | $10^{-4}$ | $0.00000$ | $0.745 \pm 0.005$ | $0.02422$ | $+0.972$ | $+0.972$ | $+0.000$ | $+0.967$ | $+0.005$ | $3.42\%$ | $0.0109$ |
+| AdamW | $3\times 10^{-4}$ | $0.00000$ | $0.191 \pm 0.011$ | $0.00620$ | $+0.446$ | $+0.443$ | $+0.003$ | $+0.428$ | $+0.018$ | $4.23\%$ | $0.0124$ |
+| AdamW | $10^{-3}$ | $0.00034$ | $0.100 \pm 0.140$ | $0.02859$ | $+0.305$ | $+0.268$ | $+0.037$ | $-0.003$ | $+0.307$ | $7.06\%$ | $0.0140$ |
 
-## Four findings from direct transport measurement
+*Table 5.* Final-quarter transport decomposition across optimizers and learning rates (3-seed means; test accuracy is $98.03\%$ to $98.25\%$ across all rows).
 
-**1. P9's verdict splits cleanly by estimator and separation regime.**
-- On the originally registered per-step metric ($\rho_{\mathrm{step}}$),
-  **separated Adam passes P9 by $11\text{–}17\times$**: `adam 1e-4`
-  ($0.0264$) and `adam 3e-4` ($0.0162$) sit $42\text{–}68\times$ above the
-  chance floor ($1/2560 = 0.00039$), versus SGD's $0.0013\text{–}0.0015$.
-  Per-coordinate normalization *does* amplify the persistent radial step
-  alignment once the data are separated.
-- On epoch-displacement $\rho_{\mathrm{disp}}$, **SGD exceeds Adam across
-  every learning rate** ($0.78\text{–}0.83$ vs. $0.755 \to 0.376 \to 0.003$),
-  because Adam's adaptive normalization keeps tangential step sizes alive as
-  gradients shrink, whereas SGD's tangential step vanishes with gradient norm.
-- Meanwhile `adam 1e-3` — PyTorch's default learning rate — never cleanly
-  separates under a constant schedule (final train error $0.141\%$, above the
-  registered $< 0.1\%$ post-separation threshold), which drives its
-  $\rho_{\mathrm{step}}$ and $\rho_{\mathrm{disp}}$ down to noise floor via
-  large tangential oscillations around misclassified examples.
+### Separation regime and estimator dependence
 
-**2. Both SGD and Adam grow $\|W\|_F^2$ primarily by advection — not pure
-diffusion.** Measuring $2\langle W, \Delta W\rangle$ and $\|\Delta W\|^2$
-directly resolves a tempting misreading of $\rho_{\mathrm{disp}}$. For
-cleanly separated Adam (`1e-4` and `3e-4`), **97–99.5% of epoch-level** and
-**99.5–99.96% of step-level** norm-squared growth is directed advection, and
-separated `adam 1e-4` advects **$2.45\times$ faster than SGD** ($+1.013$ vs.
-$+0.413$ per epoch) — directly confirming why Adam sharpens confidence faster
-and ends worse-calibrated across the entire grid (`ECE` $0.0112\text{–}0.0163$
-vs. SGD's $0.0085\text{–}0.0094$). Even for unseparated `adam 1e-3`, where
-$\rho_{\mathrm{disp}} = 0.003$ looks purely tangential, **65.6% of epoch-level**
-($+0.706$ vs. $+0.370$) and **96.2% of step-level** ($+1.035$ vs. $+0.042$)
-norm-squared growth is still advection: because $\rho_{\mathrm{disp}} = \cos^2 \theta$,
-$|\cos \theta| = \sqrt{0.003} \approx 0.055$ multiplied by the lever arm
-$2\|W\| \approx 23$ still dominates $\|\Delta W_{\mathrm{ep}}\|^2$.
+Comparing the per-step and epoch-displacement columns in Table 5 shows why evaluating only one learning rate or one estimator can be misleading. First, consider PyTorch's default Adam learning rate ($10^{-3}$) under a constant schedule. Unlike SGD or lower-learning-rate Adam, Adam at $10^{-3}$ never reaches zero training error (its final training error is $0.141\%$, roughly 85 misclassified examples per epoch). Large oscillations around those remaining misclassified examples swamp its radial alignment, pushing both $\rho_{\mathrm{step}}$ ($0.00043$) and $\rho_{\mathrm{disp}}$ ($0.003$) down to the noise floor.
 
-**3. Where epoch-level diffusion genuinely takes over: AdamW at high LR.**
-Decoupled weight decay adds an inward radial force proportional to $\|W\|$. At
-`adamw 1e-3`, that inward pull cancels outward epoch advection on average
-($\mathrm{adv}_{\mathrm{ep}} = -0.003$, turning strictly negative $-0.254$ in
-seed 2 once separated), leaving epoch-level tangential churn
-($\mathrm{diff}_{\mathrm{ep}} = +0.307$) to supply essentially all remaining
-norm growth — the spherical-motion equilibrium analyzed by Wan et al. (2021)
-for scale-invariant weights, here appearing on the softmax head once weight
-decay balances the radial CE gradient. This directly motivates E4's
-weight-decay arm and contrasts with AdamP (Heo et al., 2021), which projects
-out radial updates on BatchNorm-scale-invariant layers where the radial loss
-gradient is zero.
+When Adam uses a smaller learning rate that separates the training data ($10^{-4}$ or $3 \times 10^{-4}$, final training error $0.00000$), the behavior becomes much clearer. On the per-step metric $\rho_{\mathrm{step}}$, separated Adam reaches $0.0264$ ($10^{-4}$) and $0.0162$ ($3 \times 10^{-4}$), which is $11\times$ to $17\times$ higher than SGD ($0.00127\text{–}0.00153$) and $42\times$ to $68\times$ above random chance ($0.00039$). Per-coordinate normalization really does amplify per-step radial alignment once the data are separated. On epoch displacement $\rho_{\mathrm{disp}}$, however, SGD remains higher across every learning rate ($0.782\text{–}0.831$ versus $0.755$ and $0.376$), because SGD's tangential step shrinks proportionally with the vanishing tangential gradient whereas Adam keeps tangential step sizes active.
 
-**4. Adaptive optimizers leak norm into the softmax shift-null subspace.**
-Because exact CE gradients sum to zero across classes, SGD keeps the
-shift-null fraction ($\mathbf{1}u^\top$) at init noise ($0.27\text{–}0.32\%$).
-Coordinate-wise normalization in Adam and AdamW breaks zero row-sum, putting
-**3.4%–7.1%** of $\|W\|_F^2$ into the completely softmax-invariant shift
-subspace. The effect is real (an order of magnitude above SGD) yet modest:
-$> 93\%$ of Adam's norm growth still increases actual logit scale.
+### Advection dominates norm growth in both SGD and Adam
+
+If one inspected only Adam at learning rate $10^{-3}$ ($\rho_{\mathrm{disp}} = 0.003$ paired with $\Delta\|W\|_F^2 / \text{ep} = +1.077$), one might conclude that Adam inflates $\|W\|_F$ purely by tangential Pythagorean diffusion. Direct measurement of $2\langle W, \Delta W\rangle_F$ and $\|\Delta W\|_F^2$ refutes that conclusion across the entire Adam grid.
+
+For separated Adam at learning rates $10^{-4}$ and $3 \times 10^{-4}$, directed advection accounts for $99.5\%$ to $99.96\%$ of step-level norm-squared growth and $97.4\%$ to $99.5\%$ of epoch-level growth. Moreover, separated Adam at $10^{-4}$ advects $2.45\times$ faster than SGD ($+1.013$ versus $+0.413$ per epoch), directly explaining why Adam ends more overconfident than SGD across all three learning rates (ECE $0.0112\text{–}0.0163$ versus $0.0085\text{–}0.0094$). Even for unseparated Adam at $10^{-3}$, where $\rho_{\mathrm{disp}} = 0.003$ looks nearly orthogonal to $W$, step-level advection still accounts for $96.2\%$ of $\Delta\|W\|_F^2$ ($+1.035$ versus $+0.042$), and epoch-level advection accounts for $65.6\%$ ($+0.706$ versus $+0.370$). As explained in Section 2.5, because $\rho_{\mathrm{disp}} = \cos^2 \theta$, a value of $0.003$ still corresponds to $|\cos \theta| \approx 0.055$, which multiplied by $2\|W\|_F \approx 23$ yields a large advective term.
+
+### Where epoch-level diffusion takes over: high-learning-rate AdamW
+
+Decoupled weight decay adds an inward radial force proportional to $-\lambda W$. At low learning rates ($10^{-4}$), AdamW's inward decay is small compared to the outward cross-entropy gradient, so AdamW behaves much like Adam. At learning rate $10^{-3}$, however, the inward decay cancels outward epoch advection on average (mean epoch advection $-0.003$, turning strictly negative at $-0.254$ in seed 2 once separated). In that balanced regime, epoch-level tangential churn ($+0.307$) supplies essentially all remaining norm growth. This equilibrium mirrors the spherical-motion balance derived by Wan et al. (2021) for scale-invariant weights, appearing here on the softmax head once weight decay offsets the radial cross-entropy gradient. It also contrasts with AdamP (Heo et al., 2021), which projects out radial updates on BatchNorm-scale-invariant layers where the radial loss gradient is identically zero.
+
+### Drift into the softmax shift-null subspace
+
+Finally, the shift-fraction column of Table 5 confirms the symmetry distinction predicted in Section 2.3. Because exact cross-entropy gradients sum to zero across classes, SGD never moves into the shift-null subspace $\mathbf{1}u^\top$, keeping the shift fraction at its small initialization residual ($0.27\%\text{–}0.32\%$). Coordinate-wise adaptive updates break zero row-sum and deposit $3.4\%$ to $7.1\%$ of $\|W\|_F^2$ into $\mathbf{1}u^\top$. While an order of magnitude larger than SGD, this null-space component remains minor: more than $93\%$ of Adam's norm growth still resides in the softmax-active subspace that sharpens predicted probabilities.

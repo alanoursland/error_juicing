@@ -1,90 +1,43 @@
-# 5. E2b — a closed-form scale payout: resolving the 2601 SAE anomaly
+# 5. Experiment 2b: Closed-Form Scale Accounting in a Sparse Autoencoder
 
-The predecessor paper (arXiv:2601.06478) trained a decoder-free sparse
-autoencoder — a single Linear($784 \to 64$)+ReLU encoder under
-LSE + variance + decorrelation losses — and reported an unexplained anomaly:
-Adam descends to substantially lower loss than SGD indefinitely, at similar
-feature quality. This section explains the anomaly in closed form as an
-unpriced scale degree of freedom, verifies the sparsity premise directly, and
-closes the gap under a joint norm constraint.
+In predecessor work, Oursland (2026) trained a decoder-free sparse autoencoder on MNIST using a single linear encoder followed by ReLU ($784 \to 64$, with bias) and a three-part objective combining log-sum-exp, activation variance, and decorrelation terms. That study reported a puzzling empirical gap: Adam continuously descended to much lower loss than SGD without plateauing, even though both optimizers produced features of similar downstream quality. Here we show that this gap admits a closed-form explanation in terms of global output scale, verify every assumption of that derivation directly, and uncover a subtle linear-probe evaluation pitfall along the way.
 
-## The closed form (and how it differs from CE)
+## 5.1 Closed-form scaling analysis (and how it differs from cross-entropy)
 
-Under $a \to \alpha a$, generated exactly by jointly scaling $(W, b)$ because
-ReLU is positively homogeneous:
+Let $a_i = \mathrm{ReLU}(W x_i + b) \in \mathbb{R}_{\ge 0}^{K}$ ($K = 64$) be the hidden activation vector for training example $x_i$ in a minibatch of size $B = 128$. The objective of Oursland (2026) is $\mathcal{L}(a) = \mathcal{L}_{\mathrm{LSE}}(a) + \mathcal{L}_{\mathrm{var}}(a) + \mathcal{L}_{\mathrm{tc}}(a)$, where
+$$\mathcal{L}_{\mathrm{LSE}}(a) = -\sum_{i=1}^B \log \sum_{j=1}^K \exp(-a_{ij}), \qquad \mathcal{L}_{\mathrm{var}}(a) = -\sum_{j=1}^K \log(\mathrm{var}(a_j) + 10^{-6}),$$
+and $\mathcal{L}_{\mathrm{tc}}(a)$ is the sum of squared off-diagonal entries of the activation correlation matrix.
 
-- The decorrelation term is strictly scale-invariant.
-- The LSE term $-\sum_i \log \sum_j \exp(-\alpha a_{ij})$ has **non-negative**
-  scale derivative $\partial \mathcal{L}_{\mathrm{LSE}} / \partial \alpha = +\sum_{i,j} r_{ij} a_{ij} \ge 0$:
-  it *opposes* scale growth, and saturates to $-\sum_i \log(\#\text{inactive units}_i)$
-  whenever $\min_j a_{ij} = 0$. Measuring directly across all 60,000 training
-  examples in every trained model confirms this premise holds for **100.0%**
-  of examples (mean 47.0–48.7 inactive units out of 64 in baselines, 23.5–31.4
-  in constrained runs).
-- The variance term $-\sum_j \log(\mathrm{var}(\alpha a_j) + \epsilon)$ pays
-  $-2K\log\alpha$ ($K = 64$) forever, because it penalizes small variance
-  without a matching upper bound.
+Because ReLU is positively homogeneous, jointly scaling the encoder parameters $(W, b) \to \alpha (W, b)$ for $\alpha > 0$ scales every activation uniformly as $a \to \alpha a$. Examining how each of the three loss terms responds to $\alpha$ reveals what drives the optimization dynamics:
 
-This reveals an important mechanistic contrast with supervised cross-entropy.
-In CE (Sections 3–4), the LSE objective *itself* generates the post-separation
-outward radial descent direction. In the 2601 SAE, LSE pushes inward (baseline
-Adam's LSE term is $-493$, worse than constrained Adam's $-508$), while the
-unbounded $-\log\mathrm{var}(a)$ regularizer creates a persistent logarithmic
-outward payout. Both objectives suffer from an unpriced global scale degree of
-freedom, though through different loss terms.
+1. *Decorrelation ($\mathcal{L}_{\mathrm{tc}}$):* Correlations are invariant to positive rescaling, so $\mathcal{L}_{\mathrm{tc}}(\alpha a) = \mathcal{L}_{\mathrm{tc}}(a)$ (up to the $10^{-8}$ numerical stabilizer in the denominator).
+2. *Log-sum-exp ($\mathcal{L}_{\mathrm{LSE}}$):* Differentiating with respect to $\alpha$ gives
+$$\frac{\partial \mathcal{L}_{\mathrm{LSE}}(\alpha a)}{\partial \alpha} = +\sum_{i=1}^B \sum_{j=1}^K r_{ij} a_{ij} \ge 0, \qquad r_{ij} = \frac{\exp(-\alpha a_{ij})}{\sum_{l=1}^K \exp(-\alpha a_{il})}.$$
+Because $a_{ij} \ge 0$, this derivative is strictly nonnegative: the LSE term *opposes* scale growth. Moreover, if example $i$ has at least one inactive unit ($\min_j a_{ij} = 0$), then as $\alpha \to \infty$ every active unit has $\exp(-\alpha a_{ij}) \to 0$ while inactive units contribute $\exp(0) = 1$, so $-\log \sum_j \exp(-\alpha a_{ij})$ saturates to the bounded constant $-\log(\#\text{inactive units}_i)$. Measuring across all 60,000 MNIST training examples in every trained model confirms that this sparsity condition holds for 100.0% of examples, with an average of $47.0$ to $48.7$ inactive units out of $64$ in unconstrained runs ($23.5$ to $31.4$ in constrained runs).
+3. *Variance ($\mathcal{L}_{\mathrm{var}}$):* Since $\mathrm{var}(\alpha a_j) = \alpha^2 \mathrm{var}(a_j)$, scaling up yields
+$$\mathcal{L}_{\mathrm{var}}(\alpha a) = \mathcal{L}_{\mathrm{var}}(a) - 2K \log \alpha$$
+for $\alpha^2 \mathrm{var}(a_j) \gg 10^{-6}$. Because this term penalizes small variance without an accompanying upper bound (such as $+\mathrm{var}(a_j)$ or a norm constraint), it pays $-2K \log \alpha = -128 \log \alpha$ forever.
+
+This derivation highlights an instructive contrast with supervised cross-entropy. In cross-entropy (Sections 3 and 4), the LSE loss itself generates the outward radial gradient after separation. In the sparse autoencoder, the LSE term actually pulls inward (baseline Adam's LSE value is $-493$, worse than constrained Adam's $-508$), and the unbounded $-\log \mathrm{var}$ regularizer supplies the persistent logarithmic outward pull. Both objectives leave global output scale unregularized, though through different terms.
 
 ![Figure 3: the SAE anomaly and its removal](fig_e2b_sae.png)
 
-**Figure 3.** Faithful minimal reimplementation (architecture, losses, raw
-$[0,1]$ MNIST pixels, and optimal learning rates SGD 0.01, Adam $10^{-3}$;
-100 epochs; seeds $\{1,2,3\}$, matching the predecessor study). **A.** Baseline
-losses descend indefinitely while constrained arms ($\|(W,b)\|$ projected to
-its init norm $4.6$ after every step) plateau immediately. **B.** Baseline
-$\|(W,b)\|$ grows to $335$ (SGD) and $1477$ (Adam); constrained arms hold
-$4.6$. **C.** Epoch-displacement $\rho_{\mathrm{disp}}$ on $(W,b)$ exceeds
-$0.94$ for both optimizers. **D.** The diverging component is the variance
-term, matching the closed form.
+*Figure 3.* Minimal reimplementation of the decoder-free SAE on raw $[0, 1]$ MNIST pixels (100 epochs, seeds $\{1, 2, 3\}$, SGD lr $0.01$, Adam lr $10^{-3}$). (A) Unconstrained baselines descend without plateauing, whereas constrained arms ($\|(W, b)\|_2$ projected to its initial norm $4.6$ after every step) plateau within the first few epochs. (B) Baseline $\|(W, b)\|_2$ grows to $335$ (SGD) and $1477$ (Adam). (C) Epoch-displacement radial fraction $\rho_{\mathrm{disp}}$ on $(W, b)$ exceeds $0.94$ for both optimizers. (D) Loss breakdown for baseline Adam confirming that the variance term accounts for the divergence.
 
-## Results
+## 5.2 Empirical verification and a linear-probe pitfall
 
-| arm | opt | final loss | $\|(W,b)\|$ | $\rho_{\mathrm{disp}}$ | inactive / 64 | probe (std) | probe (raw) |
+| Arm | Optimizer | Final loss | $\|(W, b)\|_2$ | $\rho_{\mathrm{disp}}$ | Inactive / 64 | Probe acc (std) | Probe acc (raw) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| baseline | sgd | −777.4 ± 45.0 | 335 | 0.979 | 48.7 (100% $\ge 1$) | **0.9367 ± 0.001** | 0.9198 |
-| baseline | adam | −998.2 ± 0.4 | 1477 | 0.944 | 47.0 (100% $\ge 1$) | **0.9341 ± 0.002** | 0.8935 |
-| constrained | sgd (lr 0.003) | −285.7 ± 26.3 | 4.6 | 0.008 | 31.4 (100% $\ge 1$) | **0.9369 ± 0.002** | 0.9355 |
-| constrained | adam | −305.3 ± 0.3 | 4.6 | 0.020 | 23.5 (100% $\ge 1$) | **0.9358 ± 0.002** | 0.9348 |
+| Baseline | SGD (lr $0.01$) | $-777.4 \pm 45.0$ | $335$ | $0.979$ | $48.7$ ($100\% \ge 1$) | $0.9367 \pm 0.001$ | $0.9198$ |
+| Baseline | Adam (lr $10^{-3}$) | $-998.2 \pm 0.4$ | $1477$ | $0.944$ | $47.0$ ($100\% \ge 1$) | $0.9341 \pm 0.002$ | $0.8935$ |
+| Constrained | SGD (lr $0.01$) | $+85.1 \pm 150.7$ | $4.6$ | $0.005$ | $52.7$ ($100\% \ge 1$) | $0.8477 \pm 0.065$ | $0.8459$ |
+| Constrained | SGD (lr $0.003$) | $-285.7 \pm 26.3$ | $4.6$ | $0.008$ | $31.4$ ($100\% \ge 1$) | $0.9369 \pm 0.002$ | $0.9355$ |
+| Constrained | Adam (lr $10^{-3}$) | $-305.3 \pm 0.3$ | $4.6$ | $0.020$ | $23.5$ ($100\% \ge 1$) | $0.9358 \pm 0.002$ | $0.9348$ |
 
-**The anomaly reproduces and scale-accounting closes it (P12a, P12c, P7: pass).**
-Baseline Adam reaches $-998.2 \pm 0.4$ (matching the predecessor paper's
-$-999 \pm 1$). Adding back the predicted variance-scale payout
-$\mathrm{loss} + 2K\log(\|Wb\|_{\mathrm{end}}/\|Wb\|_{\mathrm{init}})$ moves
-baseline Adam to $-259 \pm 1$ and baseline SGD to $-228 \pm 42$ (with the
-remaining ~45 offset vs. constrained floors $-305$ / $-286$ accounted for by
-the shift in the saturated LSE and decorrelation terms). Roughly 74% of Adam's
-baseline loss depth is pure $-2K\log\alpha$ scale payout ($\alpha \approx 320\times$
-vs. SGD's $73\times$; SGD's higher seed variance $\pm 45$ reflects
-noise-limited scale climb at fixed lr 0.01).
+*Table 4.* Sparse autoencoder results (3-seed mean $\pm$ std). Standardized linear-probe accuracy uses z-score normalized features with L-BFGS multinomial logistic regression; raw probe accuracy uses an unnormalized 20-epoch Adam probe.
 
-Under the joint norm constraint, re-tuning SGD's learning rate for the
-fixed-norm manifold (lr $0.003$; transferring the unconstrained-optimal $0.01$
-stalls at $+85 \pm 151$, and larger rates $0.03\text{–}0.1$ worsen further
-because large steps followed by spherical projection inject noise) reduces the
-raw Adam–SGD final-loss gap from $220.8$ to $19.6$ — **8.9% of the baseline
-gap**, passing P7's 25% criterion on its intended testbed.
+Our baseline runs reproduce the predecessor anomaly closely: baseline Adam reaches $-998.2 \pm 0.4$ (matching $-999 \pm 1$ in Oursland, 2026) while baseline SGD reaches $-777.4 \pm 45.0$ (SGD's larger seed variance reflects noise-limited scale climbing at fixed learning rate $0.01$). Adding back the predicted variance-scale payout $2K \log(\|(W,b)\|_{\mathrm{end}} / \|(W,b)\|_{\mathrm{init}})$ moves baseline Adam from $-998$ to $-259 \pm 1$ and baseline SGD from $-777$ to $-228 \pm 42$ (the remaining $\sim 45$ offset relative to the constrained floors $-305$ and $-286$ comes from shifts in the saturated LSE and decorrelation terms between norm $4.6$ and norm $1477$). Roughly 74% of baseline Adam's total loss depth is pure $-2K \log \alpha$ scaling ($\alpha \approx 320$ for Adam versus $\alpha \approx 73$ for SGD). Under this persistent logarithmic radial gradient, both optimizers travel almost purely radially ($\rho_{\mathrm{disp}} = 0.979$ for SGD and $0.944$ for Adam).
 
-**Feature quality is unchanged — and requires a scale-invariant probe (P12d: pass).**
-Evaluated with a z-score-standardized L-BFGS multinomial logistic probe
-(`probe (std)`), all four converged models achieve statistically
-indistinguishable accuracy: baseline SGD $0.9367$, baseline Adam $0.9341$,
-constrained SGD $0.9369$, and constrained Adam $0.9358$. Notably, an
-unnormalized 20-epoch Adam probe (`probe (raw)`) drops baseline Adam to
-$0.8935$ purely because $320\times$-scaled activations saturate the probe's
-initial softmax — a cautionary measurement lesson that linear-probe comparisons
-across scale-unconstrained models must standardize features. Removing the scale
-degree of freedom neither taxes nor artificially boosts feature quality; the
-2601 optimizer anomaly was entirely scale.
+Projecting $\|(W, b)\|_2$ back to its initial value ($4.6$) after every step causes both optimizers to converge rapidly, reaching a flat plateau by epoch 2. However, transferring SGD's unconstrained learning rate ($0.01$) directly onto the fixed-norm sphere causes SGD to stall at $+85 \pm 151$ (and larger rates $0.03$ and $0.1$ degrade further to $+217$ and $+191$ because large unconstrained steps followed by spherical projection inject angular noise). Sweeping SGD's learning rate on the constrained manifold resolves this immediately: at learning rate $0.003$, constrained SGD floors at $-285.7 \pm 26.3$ against constrained Adam's $-305.3 \pm 0.3$, shrinking the Adam-versus-SGD loss gap from $220.8$ to $19.6$ (8.9% of the baseline gap). This is a practical methodological lesson for any norm-constraint study: projecting iterates alters the effective step geometry, so learning rates must be re-tuned on the constrained manifold to avoid manufacturing spurious optimizer gaps.
 
-**Both optimizers advect under persistent radial payout (P12b: pass).**
-$\rho_{\mathrm{disp}} > 0.94$ for both SGD ($0.979$) and Adam ($0.944$).
-When the objective supplies a persistent radial payout, both optimizers climb
-it directionally.
+A second methodological lesson appears in the last two columns of Table 4. Linear separability of frozen features $a$ is mathematically invariant to multiplying $a$ by a constant $320$. Yet if one evaluates feature quality by training a fixed-learning-rate, 20-epoch Adam linear probe on *raw, unnormalized* activations (last column), baseline Adam appears to degrade to $0.8935$ while constrained Adam achieves $0.9348$, falsely suggesting that constraining the norm improved representation quality. In reality, feeding $320\times$-scaled activations into an unnormalized linear layer saturates the probe's initial softmax and stalls optimization. Once features are z-score standardized and evaluated with a converged L-BFGS logistic probe (second-to-last column), all four converged models achieve virtually identical accuracy: $0.9367$ (baseline SGD), $0.9341$ (baseline Adam), $0.9369$ (constrained SGD), and $0.9358$ (constrained Adam). Removing the scale degree of freedom neither hurts nor artificially improves learned features; the optimizer gap in Oursland (2026) was entirely a scale effect.

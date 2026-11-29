@@ -1,51 +1,27 @@
-# 9. Limitations and open questions
+# 9. Limitations and Open Questions
 
-**Scale of evidence and architectures.** All experiments run on MNIST and
-CIFAR-10 with one architecture family per testbed (MLP, ResNet-18, single-layer
-SAE) and three seeds per configuration. The algebraic identities (Euler radial
-derivative, nesting $\rho_{\mathrm{row}} \ge \rho_{\mathrm{global}}$, exact
-advection/diffusion split, and the SAE variance-scale payout) are exact, but
-all empirical magnitudes are specific to these benchmarks. In particular, **no
-transformer or LLM-scale run is included**; logit- and weight-norm growth are
-well documented in transformer pretraining where AdamW is the default, making a
-transformer-scale E3/E4 measurement the highest-leverage next step.
+Several limitations bound the scope of our empirical findings and point to natural follow-up work.
 
-**The separation-aligned inflection (P2) remains untested on late-separating
-tasks.** P2 failed on MNIST because the aggregate radial derivative turns
-negative within epoch 1 (~95% accuracy). Testing whether $\rho_{\mathrm{disp}}$
-inflects sharply when the aggregate sign crosses zero late in training (e.g.,
-label-noise MNIST or unaugmented CIFAR) remains open.
+### Scale of benchmarks and architectures
 
-**Weight-level measurement is exact only at the head.** Deep homogeneous
-networks can relocate scale into upstream layers (Lyu and Li, 2020), as E2's
-body-norm measurement ($75\text{–}76$ under Adam) demonstrates directly.
-Logit-level diagnostics observe deployed scale without locating which layers
-supply it; a layer-wise scale-transport accounting across depth is open.
+All experiments in this paper use MNIST and CIFAR-10 with one architecture family per testbed (a single-hidden-layer MLP, ResNet-18, and a single-layer sparse autoencoder) and three random seeds per configuration. While the algebraic identities in Section 2 and the closed-form variance scaling of Section 5 are exact, all empirical magnitudes (such as $85\%$ radial epoch travel on MNIST or $54\%$ to $85\%$ temperature-removable ECE on CIFAR-10) are specific to these benchmarks. In particular, we have not yet run these measurements at transformer or language-model scale. Because logit-norm and weight-norm growth are widely observed in transformer pretraining where AdamW is standard, measuring advection, diffusion, and shift-null drift in a transformer language model is a natural next experiment.
 
-**E4's scale/shape law is post-hoc and single-dataset.** P10's monotone
-unsigned-$R$ prediction was falsified (partly because unsigned
-$\cos^2\theta \cdot \|dz\|$ miscounted inward shrinkage as positive growth, and
-partly because label smoothing overshoots into under-confidence). The refined
-two-sided scale/shape decomposition — 54–85% held-out ECE removal by one scalar
-and $\text{Spearman} = +1.000$ across overconfident arms in $|\log T^*_{\mathrm{dep}}|$
-— was identified post-hoc on CIFAR-10 and needs pre-registered replication on a
-second dataset. Likewise, LogitNorm was evaluated in our one-regularizer-at-a-time
-ablation with `wd = 0` (exposing its dependence on weight decay for raw-logit
-stability); adding a full 3-seed `logitnorm + wd` control arm is left as a
-direct follow-up.
+### Testing the separation-aligned inflection
 
-**Constraint experiments and learning-rate transfer.** E2b showed that
-projecting iterates onto a fixed-norm manifold changes the optimal SGD learning
-rate ($0.01 \to 0.003$). E2's `full` arm retained unconstrained learning rates
-and pinned the body at $1.0\times$ init norm (vs. $1.73\times$ for the head);
-while its signed under-confidence ($T^* = 0.75\text{–}0.77$) is consistent
-across seeds, exact loss floors under manifold-tuned learning rates were not
-swept in E2.
+Our initial hypothesis that $\rho_{\mathrm{disp}}$ would show a sharp upward inflection at zero training error failed on MNIST because the network surpassed $95\%$ training accuracy within the first epoch, making the aggregate radial derivative negative almost immediately. Whether a pronounced inflection appears on tasks where training error stays high for many epochs before separating (such as MNIST with label noise or unaugmented CIFAR-10) remains untested.
 
-**Theoretical characterization of the AdamW diffusion boundary.** E3 measured
-that plain Adam grows $\|W\|_F^2$ primarily by advection across all tested LRs
-($96\text{–}99.96\%$ at step level), whereas AdamW at high LR reaches an
-equilibrium where weight decay cancels epoch advection and tangential churn
-dominates net growth. Characterizing this boundary analytically as a function
-of learning rate, weight decay, dimension, and separation margin (extending
-spherical motion dynamics to non-zero radial CE gradients) remains open.
+### Locating scale across depth
+
+Weight-level radial projection is exact only at the final bias-free linear head. As Experiment 2 demonstrates directly, even a single upstream ReLU layer allows Adam to recreate output scaling by inflating hidden-layer norms. Our logit-level measurements in Experiment 4 observe the resulting output scale regardless of depth, but they do not attribute how much scale originates in each intermediate layer. Developing a layer-wise scale-transport accounting for deep residual and attention networks remains open.
+
+### Post-hoc calibration law and LogitNorm with weight decay
+
+Our initial monotone hypothesis for Experiment 4 failed, partly because our original radial integral was unsigned and partly because label smoothing overshoots into under-confidence. The resulting two-sided scale/shape decomposition ($54\%$ to $85\%$ held-out ECE reduction by one scalar, and Spearman $+1.000$ across overconfident arms in $|\log T^*_{\mathrm{dep}}|$) was identified post-hoc on a single dataset and merits pre-registered replication on additional benchmarks such as CIFAR-100 or ImageNet. In addition, our one-regularizer-at-a-time ablation evaluated LogitNorm without weight decay, exposing its dependence on weight decay for raw-logit stability; running a full multi-seed control combining LogitNorm with standard weight decay ($5 \times 10^{-4}$) would directly verify where that combined recipe sits on the scale axis.
+
+### Learning-rate transfer under manifold constraints
+
+Experiment 2b showed that projecting iterates onto a fixed-norm sphere shifts the optimal SGD learning rate from $0.01$ down to $0.003$. In Experiment 2, the full-network constrained arm retained the unconstrained learning rates and pinned the hidden layer at $1.0\times$ its initialization norm (versus $1.73\times$ for the head). Although its under-confident sign ($T^*_{\mathrm{val}} = 0.75\text{–}0.77$) is consistent across all seeds, sweeping learning rates and target norm ratios on the full-network manifold would pin down its exact structural loss floor.
+
+### Theory for the AdamW diffusion boundary
+
+Experiment 3 showed empirically that plain Adam grows head norms mainly by advection across all tested learning rates, whereas high-learning-rate AdamW reaches an equilibrium where decoupled weight decay cancels outward epoch advection and tangential churn drives remaining norm growth. Extending spherical-motion dynamics (Wan et al., 2021) to characterize this boundary analytically in the presence of a nonzero radial cross-entropy gradient is an open theoretical problem.

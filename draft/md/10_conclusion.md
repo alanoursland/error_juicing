@@ -1,33 +1,7 @@
 # 10. Conclusion
 
-Once a classifier separates its training data (or whenever its aggregate radial
-derivative turns negative), cross-entropy contains a hard-decision-preserving
-descent direction — pure output scale — that lowers loss indefinitely while
-buying only confidence. We built a parameter-space radial/tangential
-decomposition and estimator hierarchy to measure it, watched it absorb 85% of
-late-training head travel on MNIST while accuracy stayed flat, removed it
-causally to floor the loss and cut calibration error by 63–64% under SGD while
-directly measuring Adam's scale leakage through a single homogeneous hidden
-layer, resolved the predecessor SAE's Adam–SGD loss anomaly in closed form
-(showing standardized feature quality is unchanged once a probe-scaling
-artifact is removed), measured exact advection vs. diffusion and shift-null
-drift across SGD, Adam, and AdamW, and evaluated six calibration training
-recipes on a common held-out scale axis.
+In standard cross-entropy training, once correctly classified examples outweigh misclassified ones in the aggregate radial derivative, uniform scaling of the logits becomes a strict descent direction that lowers the loss without changing hard predictions or class ordering. We developed a parameter-space radial/tangential decomposition to measure this scaling motion directly, and showed that three natural estimators capture different aspects of optimization: per-step minibatch gradients sit near random chance due to sampling noise, full-batch gradients reflect instantaneous expected loss reduction ($32\%$ radial on MNIST at epoch 150), and epoch displacements isolate net parameter travel ($85\%$ radial).
 
-Across those experiments, one global scale degree of freedom accounts for most
-of the observed pathology: per-row scale drift is negligible compared to global
-scale ($\rho_{\mathrm{row}} - \rho_{\mathrm{global}} = 0.0057$), row and
-global constraints coincide, and a single held-out post-hoc temperature removes
-54–85% of every CIFAR-10 arm's miscalibration. Yet volume control is a
-two-sided dial rather than a switch — over-suppression in E2's full constraint
-and E4's label smoothing produces measured under-confidence ($T^* < 1$), and
-label smoothing additionally introduces an irreducible shape residual that no
-scalar temperature repairs.
+Across our intervention and optimizer experiments, three practical findings stand out. First, the scaling pathology operates almost entirely through a single global scale parameter: per-row scale drift is negligible ($\rho_{\mathrm{row}} - \rho_{\mathrm{global}} = 0.0057$), global and per-row head constraints yield identical results, and a single held-out post-hoc temperature removes $54\%$ to $85\%$ of every CIFAR-10 regularizer's miscalibration. Second, removing scale from a single layer is not sufficient in homogeneous networks: Adam circumvents a fixed-norm head by inflating hidden-layer norms to $75\text{–}76$, and LogitNorm without weight decay leaves raw deployed logits unconstrained and numerically unstable. Third, direct measurement of $2\langle W, \Delta W\rangle_F$ and $\|\Delta W\|_F^2$ shows that both SGD and Adam grow head norms primarily by directed advection ($96\%$ to $99.96\%$ at the step level), with separated Adam advecting $2.45\times$ faster than SGD; epoch-level diffusive growth dominates only when decoupled weight decay cancels outward advection in high-learning-rate AdamW.
 
-Several registered predictions failed or split across estimators (P2, P4-full,
-P9-disp, P10, P11a, P11c), and auditing the experiments directly uncovered
-subtle measurement traps — unsigned radial integrals, unnormalized linear
-probes, raw-vs-deployed temperature fits, and unseparated high-LR Adam runs.
-Addressing each trap directly replaced convenient narratives with tighter,
-verified mechanisms: the scale degree of freedom in log-sum-exp objectives is
-measurable, removable, and quantifiable as a two-sided dial on confidence.
+Finally, our CIFAR-10 comparison and post-training $\alpha$-sweeps show that output scale governs calibration from both sides. Leaving scale unchecked produces overconfidence, whereas suppressing it too aggressively (as in Experiment 2's full-network constraint or Experiment 4's label smoothing) produces measured under-confidence ($T^* < 1$), with label smoothing also introducing a shape residual that temperature scaling cannot remove. By multiplying frozen trained models by a single scalar $\alpha$ after training, we can drive separated classifier loss arbitrarily close to zero and constrained autoencoder loss past baseline Adam with zero change in hard or standardized-probe accuracy, confirming directly that late-training loss reduction is largely a post-hoc temperature knob applied during optimization.
