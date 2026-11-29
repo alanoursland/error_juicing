@@ -60,21 +60,46 @@ restored volume term.
   2020): norm divergence under separability with normalized outputs determining
   margin and generalization.
 
-## 3b. Optimizer-side radial projection & spherical dynamics
+## 3b. Grokking, radial suppression, and optimizer-side projection
 
+- Prieto, Barsbey, Mediano, Birdal (ICLR 2025), *Grokking at the Edge of
+  Numerical Stability* (ICLR 2025, §§4–5). Defines **naïve loss minimization
+  (NLM)** as decreasing cross-entropy after memorization by uniformly scaling
+  logits along the current weight direction without altering discrete
+  predictions; measures gradient-weight cosine alignment approaching 0.9 in
+  output layers; introduces **$\perp$Grad** to project out the radial gradient
+  component and prevent floating-point Softmax Collapse. Direct conceptual and
+  mathematical predecessor in the grokking literature; our paper adds the
+  stochastic three-estimator hierarchy (per-step vs. full-batch vs. epoch),
+  global vs. per-row nesting, shift-null drift, upstream layer leakage under
+  Adam, advection vs. quadratic step-energy accounting, and CIFAR-10
+  calibration regularizers.
+- Gupta, Ramanath, Shi, Ramachandran, Zhou, Zhou, Keerthi (2021), *Logit
+  Attenuating Weight Normalization (LAWN)* (arXiv:2108.05839). Analyzes how a
+  final homogeneous subnetwork lets weights and logits grow while training loss
+  approaches zero, notes adaptive optimizers suffer more than SGD, and
+  constrains layer norms via tangent projections and renormalization (including
+  an Adam variant) for generalization and calibration.
+- Tiwari, Chauhan, Singh (June 2026), *Radial Suppression Accelerates
+  Algorithmic Generalization* (arXiv:2606.32000; ICML 2026 Workshop).
+  Contemporaneous preprint developing a radial-angular decomposition and
+  squared radial-energy fraction vs. $1/d$ random baseline in **activation
+  space** for grokking tasks, with a hypersphere norm penalty.
+- Lee, Basil, Liu, Gore (September 2026), *Optimizer-dependent training
+  dynamics converge to the same one-third optimal data scaling*. Decomposes
+  single-layer softmax teacher-student loss into radial (norm-growth) and
+  tangential (alignment) components, showing Adam decouples them relative to
+  SGD (faster radial rate, slower tangential rate) while preserving the
+  universal $D^{-1/3}$ optimal data scaling envelope.
 - Heo, Chun, Oh, Han, Yun, Kim, Uh, Ha (ICLR 2021), *AdamP: Slowing Down the
   Slowdown for Momentum Optimizers on Scale-invariant Weights* (arXiv:2006.08217).
-  Observed that momentum optimizers induce excessive norm growth on
-  BatchNorm-scale-invariant weights and projected out the radial component of
-  the update. Key contrast: AdamP targets BN-scale-invariant weights (zero
-  radial loss gradient — pure Pythagorean/diffusive growth); our head-level
-  analysis targets the softmax classifier where the radial direction is a
-  *strict descent direction* post-separation (advection vs. diffusion).
-- Wan, Zhu, Zhang, Sun (2021), *Spherical Motion Dynamics: Learning Dynamics of
-  Normalized Neural Network using SGD and Weight Decay* (NeurIPS 2021). Models
+  Projects out radial updates on BatchNorm-scale-invariant weights (where the
+  radial loss gradient is zero — unlike the classification head where scaling
+  changes probabilities and loss).
+- Wan, Zhu, Zhang, Sun (NeurIPS 2021), *Spherical Motion Dynamics: Learning
+  Dynamics of Normalized Neural Network using SGD and Weight Decay*. Models
   the equilibrium between weight decay and diffusive norm growth on
-  scale-invariant layers — the closest theoretical framework to §4.1's
-  advection/diffusion balance.
+  scale-invariant layers.
 
 Position — **handle with the most care; a reviewer will check**. Their theorem is
 the special case of our decomposition: linear model, separable data, gradient

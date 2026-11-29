@@ -80,22 +80,31 @@ l1, lb1 = axB.get_legend_handles_labels()
 l2, lb2 = axB2.get_legend_handles_labels()
 axB.legend(l1 + l2, lb1 + lb2, fontsize=6.6, loc="lower left")
 
-# --- Panel C: E4 CIFAR-10 ResNet-18 ---
+# --- Panel C: E4 CIFAR-10 ResNet-18 (all six arms) ---
 e4 = data["e4"]
 alphas_e4 = np.array(e4["baseline"][0]["alpha"])
 idx_1 = int(np.argmin(np.abs(alphas_e4 - 1.0)))
-for arm, col in [("weight_decay", "C0"), ("focal", "C1"),
-                 ("baseline", "C2"), ("label_smoothing", "C3")]:
+arm_order = [
+    ("weight_decay", "C0", "weight decay"),
+    ("focal", "C1", "focal"),
+    ("baseline", "C2", "baseline"),
+    ("temperature", "C4", "temperature (deployed)"),
+    ("logitnorm", "C5", "LogitNorm (no WD)"),
+    ("label_smoothing", "C3", "label smoothing"),
+]
+for arm, col, lbl in arm_order:
+    if arm not in e4:
+        continue
     ec = np.array([r["test_ece"] for r in e4[arm]])
-    axC.plot(alphas_e4, ec.mean(0), color=col, lw=1.7, label=arm)
-    axC.scatter([alphas_e4[idx_1]], [ec.mean(0)[idx_1]], color=col, s=45, zorder=5,
+    axC.plot(alphas_e4, ec.mean(0), color=col, lw=1.6, label=lbl)
+    axC.scatter([alphas_e4[idx_1]], [ec.mean(0)[idx_1]], color=col, s=42, zorder=5,
                 edgecolor="k", lw=0.7)
 axC.axvline(1.0, color="gray", lw=0.8, ls=":")
 axC.set_xscale("log")
-axC.set_xlabel(r"post-training scale multiplier $\alpha$ ($z \to \alpha z$)")
+axC.set_xlabel(r"post-training scale multiplier $\alpha$ ($z_{\mathrm{dep}} \to \alpha z_{\mathrm{dep}}$)")
 axC.set_ylabel("test ECE (CIFAR-10)")
-axC.set_title("C. E4 ResNet-18: test ECE U-curves\n(dots = deployed α=1; test acc strictly flat)")
-axC.legend(fontsize=7.5, loc="upper right")
+axC.set_title("C. E4 ResNet-18 (all 6 arms): test ECE U-curves\n(dots = deployed α=1; test acc constant)")
+axC.legend(fontsize=6.8, loc="upper right")
 
 fig.tight_layout()
 fig.savefig("reports/fig_manual_juicing.png", dpi=180)
@@ -121,7 +130,9 @@ for key in ["constrained_adam", "constrained_sgd"]:
     print(f"E2b {key:<16}  loss(a=1)={tot[i1]:.1f}  loss(a~320)={tot[i320]:.1f}  loss(a=1000)={tot[-1]:.1f}  "
           f"probe_std_mean={ps.mean():.4f}  probe_span={float(np.max(ps.max(1)-ps.min(1))):.1e}")
 
-for arm in ["baseline", "weight_decay", "focal", "label_smoothing"]:
+for arm in ["baseline", "weight_decay", "focal", "label_smoothing", "temperature", "logitnorm"]:
+    if arm not in e4:
+        continue
     tl = np.array([r["train_loss"] for r in e4[arm]]).mean(0)
     ec = np.array([r["test_ece"] for r in e4[arm]]).mean(0)
     ac = np.array([r["test_acc"] for r in e4[arm]])

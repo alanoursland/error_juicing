@@ -80,7 +80,8 @@ def run_e4_sweep(dev):
     ytr_c, yte_c = ytr.cpu(), yte.cpu()
 
     alphas = np.geomspace(0.08, 12.0, 29)
-    arms = ["baseline", "weight_decay", "focal", "label_smoothing"]
+    arms = ["baseline", "weight_decay", "focal", "label_smoothing",
+            "logitnorm", "temperature"]
     res = {}
     for arm in arms:
         res[arm] = []
@@ -90,11 +91,12 @@ def run_e4_sweep(dev):
             model = make_resnet18().to(dev)
             model.load_state_dict(ck["model"])
             model.eval()
+            T_learned = float(ck["temp"].exp()) if arm == "temperature" else 1.0
             with torch.no_grad():
                 ztr = torch.cat([model(xtr_n[k:k + 512]).cpu()
-                                 for k in range(0, len(xtr_n), 512)])
+                                 for k in range(0, len(xtr_n), 512)]) / T_learned
                 zte = torch.cat([model(xte_n[k:k + 512]).cpu()
-                                 for k in range(0, len(xte_n), 512)])
+                                 for k in range(0, len(xte_n), 512)]) / T_learned
             sw = sweep_classifier(ztr, ytr_c, zte, yte_c, alphas)
             res[arm].append(sw)
         tr_err = 1.0 - np.mean([r["train_acc"][0] for r in res[arm]])

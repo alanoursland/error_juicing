@@ -24,6 +24,9 @@ runs = defaultdict(list)
 for p in sorted(glob.glob("results/e2b/e2b_*.json")):
     d = json.load(open(p))
     runs[(d["config"]["arm"], d["config"]["optimizer"])].append(d)
+for p in sorted(glob.glob("results/e2b_lr/e2b_constrained_sgd_lr0.003_seed*.json")):
+    d = json.load(open(p))
+    runs[("constrained_retuned", "sgd")].append(d)
 assert runs, "no E2b metrics found"
 
 
@@ -31,29 +34,34 @@ def agg(arm, opt, key):
     return np.array([d["metrics"][key] for d in runs[(arm, opt)]])
 
 
-STYLE = {("baseline", "sgd"): ("C0", "-"), ("baseline", "adam"): ("C1", "-"),
-         ("constrained", "sgd"): ("C0", "--"), ("constrained", "adam"): ("C1", "--")}
+STYLE = {
+    ("baseline", "sgd"): ("C0", "-", "baseline/sgd (lr 0.01)"),
+    ("baseline", "adam"): ("C1", "-", "baseline/adam (lr 1e-3)"),
+    ("constrained", "sgd"): ("C0", ":", "constrained/sgd (lr 0.01, stalled)"),
+    ("constrained_retuned", "sgd"): ("C2", "--", "constrained/sgd (lr 0.003, tuned)"),
+    ("constrained", "adam"): ("C1", "--", "constrained/adam (lr 1e-3)"),
+}
 
 fig, axes = plt.subplots(2, 2, figsize=(11, 8))
 (axA, axB), (axC, axD) = axes
 
-for (arm, opt), (c, ls) in STYLE.items():
+for (arm, opt), (c, ls, lbl) in STYLE.items():
     if (arm, opt) not in runs:
         continue
     y = agg(arm, opt, "ep_loss")
-    axA.plot(y.mean(0), color=c, ls=ls, lw=1.5, label=f"{arm}/{opt}")
+    axA.plot(y.mean(0), color=c, ls=ls, lw=1.6, label=lbl)
     axA.fill_between(range(y.shape[1]), y.mean(0) - y.std(0),
-                     y.mean(0) + y.std(0), color=c, alpha=0.15, lw=0)
+                     y.mean(0) + y.std(0), color=c, alpha=0.14, lw=0)
 axA.set_xlabel("epoch")
 axA.set_ylabel("total loss (per-batch sum)")
 axA.set_title("A. The 2601 anomaly and its removal")
-axA.legend(fontsize=8)
+axA.legend(fontsize=7.5)
 
-for (arm, opt), (c, ls) in STYLE.items():
+for (arm, opt), (c, ls, lbl) in STYLE.items():
     if (arm, opt) not in runs:
         continue
     y = agg(arm, opt, "ep_wb_norm")
-    axB.plot(y.mean(0), color=c, ls=ls, lw=1.5, label=f"{arm}/{opt}")
+    axB.plot(y.mean(0), color=c, ls=ls, lw=1.6, label=lbl)
 axB.set_xlabel("epoch")
 axB.set_ylabel(r"$\|(W,b)\|$")
 axB.set_yscale("log")
