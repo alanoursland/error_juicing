@@ -23,16 +23,16 @@ import numpy as np
 ARMS = ["baseline", "global", "row", "full"]
 OPTS = ["sgd", "adam"]
 
-runs = defaultdict(list)  # (arm, opt) -> [metrics]
+runs = defaultdict(list)  # (arm, opt) -> [full record]
 for p in sorted(glob.glob("results/e2/e2_*.json")):
     d = json.load(open(p))
-    runs[(d["config"]["arm"], d["config"]["optimizer"])].append(d["metrics"])
+    runs[(d["config"]["arm"], d["config"]["optimizer"])].append(d)
 assert runs, "no E2 metrics found"
 ARMS = [a for a in ARMS if any(k[0] == a for k in runs)]
 
 
 def agg(arm, opt, key):
-    return np.array([m[key] for m in runs[(arm, opt)]])
+    return np.array([d["metrics"][key] for d in runs[(arm, opt)]])
 
 
 fig, axes = plt.subplots(2, 2, figsize=(11, 8))
@@ -83,14 +83,20 @@ fig.savefig("reports/fig_e2_intervention.pdf")
 print("wrote reports/fig_e2_intervention.png")
 
 # console summary for the lab report
-print(f"\n{'arm':<10}{'opt':<7}{'train loss':<14}{'test acc':<12}{'ECE':<10}")
+print(f"\n{'arm':<10}{'opt':<6}{'train loss':<15}{'test acc':<15}{'ECE':<15}"
+      f"{'conf-acc':<11}{'T*_val':<8}{'|body| end'}")
 for arm in ARMS:
     for opt in OPTS:
         tl = agg(arm, opt, "ep_train_loss")[:, -1]
         ac = agg(arm, opt, "ep_test_acc")[:, -1]
         ec = agg(arm, opt, "ep_test_ece")[:, -1]
-        print(f"{arm:<10}{opt:<7}{tl.mean():.4f}+-{tl.std():.4f}  "
-              f"{ac.mean():.4f}+-{ac.std():.4f}  {ec.mean():.4f}+-{ec.std():.4f}")
+        ds = runs[(arm, opt)]
+        ca = np.array([d["calibration"]["conf_minus_acc"] for d in ds])
+        ts = np.array([d["calibration"]["T_star_val"] for d in ds])
+        bn = np.array([d["calibration"]["body_norm_end"] for d in ds])
+        print(f"{arm:<10}{opt:<6}{tl.mean():.4f}+-{tl.std():.4f}  "
+              f"{ac.mean():.4f}+-{ac.std():.4f}  {ec.mean():.4f}+-{ec.std():.4f}  "
+              f"{ca.mean():+.4f}     {ts.mean():<8.2f}{bn.mean():.2f}")
 for arm in ARMS:
     gap = (agg(arm, "sgd", "ep_train_loss")[:, -1].mean()
            - agg(arm, "adam", "ep_train_loss")[:, -1].mean())

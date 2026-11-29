@@ -1,66 +1,80 @@
 # 8. Related work
 
-Four literatures observed the same missing volume term. For each: what they
-observed, what they fixed, what this paper adds.
+Four lines of ML research have repeatedly confronted the same degree of freedom
+— post-separation norm and logit-scale growth that sharpens confidence without
+improving hard predictions — each treating the symptom locally with its own
+terminology and fixes: calibration (Guo et al., 2017; Mukhoti et al., 2020; Bai
+et al., 2021), out-of-distribution detection (Wei et al., 2022), implicit-bias
+theory (Soudry et al., 2018; Ji and Telgarsky, 2019; Lyu and Li, 2020; Poggio
+et al., 2020), and hyperspherical metric learning (Ranjan et al., 2017; Wang et
+al., 2017, 2018; Deng et al., 2019). Several of these works cite adjacent
+neighbors (Mukhoti et al. build directly on Guo et al.; Wei et al. engage the
+calibration literature; Bai et al. bridge geometry and calibration), yet none
+provides a parameter-space radial/tangential measurement instrument with an
+estimator hierarchy, causal whole-network vs. head-only interventions, and
+direct measurement of optimizer transport channels across objectives.
 
-**Calibration.** Guo et al. (2017) showed modern networks are overconfident,
-that NLL keeps falling after accuracy saturates ("NLL overfitting"), and that
-miscalibration worsens as weight decay decreases; their fix, temperature
-scaling, is a single learned scale on the logits. Mukhoti et al. (2020)
-observed that cross-entropy "inherently induces weight magnification" and
-showed focal loss damps it. Temperature scaling is an after-the-fact
-correction of exactly the degree of freedom our decomposition isolates — its
-empirical adequacy with *one global parameter* matches our finding that the
-ρ_row − ρ_global gap is small. Neither work decomposes the training dynamics
-or identifies which optimizer steps produce the magnification; we derive the
-magnification from the gradient–responsibility identity and measure its share
-of the step budget. E4 adds the two-sided refinement: their fixes can also
-overshoot into under-confidence.
+**Calibration and geometric sensitivity.** Guo et al. (2017) documented NLL
+overfitting after accuracy saturates, linked miscalibration to decreasing
+weight decay, and introduced post-hoc temperature scaling — adjusting the exact
+one-dimensional global scale isolated by $\rho_{\mathrm{global}}$. Mukhoti et
+al. (2020) observed that cross-entropy induces weight magnification and showed
+that focal loss damps it. Closest to our geometric framing, **Bai et al.
+(2021)** (*A Geometric Perspective towards Neural Calibration via Sensitivity
+Decomposition*) decomposed softmax behavior into norm and angular components
+and linked norm growth to miscalibration. Our paper complements Bai et al. in
+four ways: we work in parameter space at the exact generator of logit scaling,
+establish the per-step / full-batch / epoch-displacement estimator hierarchy,
+test causal norm constraints (exposing single-layer leakage and two-sided
+over-suppression), and quantify how different optimizers and regularizers move
+along the radial axis.
 
-**OOD detection.** Wei et al. (2022) observed that logit norms grow
-throughout training, long after accuracy saturates, and that the growth
-breaks softmax-based OOD scores; LogitNorm trains on normalized logits at a
-fixed temperature. Their ‖z‖-growth curve is our secondary E4 metric. We add
-the relocation result: LogitNorm prices the loss-side scale and leaves the
-deployed scale unpriced, depending on weight decay in published recipes — and
-the E2 generalization that any partial constraint leaves a channel open.
+**Out-of-distribution detection.** Wei et al. (2022) observed that logit norms
+grow throughout training after accuracy saturates, degrading softmax OOD
+scores, and introduced LogitNorm, which optimizes cross-entropy on
+$z / (\tau \|z\|)$. Our E4 results sharpen this mechanism: because LogitNorm's
+loss is strictly 0-homogeneous in $z$, it prices scale inside the training loss
+while leaving the raw deployed norm completely unpriced — causing extreme norm
+instability when run without weight decay, and explaining why published
+LogitNorm recipes rely on weight decay to pin the deployed logit scale.
 
-**Implicit bias.** Soudry et al. (2018) proved that for linear predictors on
-separable data with exponential-tail losses, gradient descent's weight norm
-diverges like log t while the direction converges to the max-margin solution
-at rate O(1/log t); Ji and Telgarsky (2019) refined the rates; Lyu and Li
-(2020) extended norm divergence and margin-direction convergence to deep
-homogeneous networks — the formal reason scale can hide in any layer, which
-E2's leakage demonstrates with one hidden layer. Their theorem is the
-linear-separable special case of our decomposition: radial component
-persists, tangential decays — proved, where we measure. E1 reproduces their
-rate quantitatively (drift slope −1.00 on log-log axes) and we present that
-agreement as validation of the instrument. The paper's claims begin where the
-theorem stops: nonlinear features, causal interventions (their analysis has
-none), optimizers beyond GD (E3's advection/diffusion split and its
-objective-dependence), and the unification of fixes (E4).
+**Implicit bias theory.** Soudry et al. (2018) proved that for linear
+classifiers on separable data under exponential-tail losses, gradient descent's
+norm diverges like $\log t$ while its direction converges to the max-margin
+solution at rate $O(1/\log t)$. Ji and Telgarsky (2019) refined these rates;
+Lyu and Li (2020) and Poggio et al. (2020) extended norm divergence and
+margin-direction convergence to deep homogeneous networks. The linear separable
+theorem is the exact analytic special case of our decomposition: radial
+component persists while tangential direction refines logarithmically. E1
+validates our instrument against that regime; E2–E4 extend empirically to
+nonlinear features, causal interventions, adaptive optimizers, and calibration
+regularizers where GD margin theorems do not apply.
 
-**Metric learning.** L2-constrained softmax (Ranjan et al. 2017), NormFace
-(Wang et al. 2017), CosFace (Wang et al. 2018), and ArcFace (Deng et al.
-2019) normalize features and classifier weights onto spheres at a fixed scale
-s, because verification quality lives in the angles while softmax rewards
-norm growth. This community engineered both of E2's arms a decade ago —
-weight normalization is the per-row constraint, the fixed s is the global
-temperature — justified geometrically. The implicit EM reading explains why
-the sphere is the right manifold: it removes the volume degree of freedom the
-LSE objective fails to price.
+**Optimizer-side radial projection and spherical dynamics.** **Heo et al.
+(2021)** (*AdamP*) observed that momentum optimizers induce excessive norm
+growth on scale-invariant (BatchNorm) weights and projected out the radial
+component of parameter updates; **Wan et al. (2021)** (*Spherical Motion
+Dynamics*) modeled the equilibrium between weight decay and diffusive norm
+growth on scale-invariant layers. Our work sits at the complementary boundary:
+on BatchNorm-scale-invariant layers the radial loss gradient is identically
+zero, so norm growth is purely diffusive (Pythagorean); on the softmax head,
+post-separation cross-entropy creates a *nonzero radial descent gradient*,
+yielding a competition between gradient-driven advection and step-energy
+diffusion that depends on both optimizer and objective (Section 6).
 
-**The predecessor series.** arXiv:2410.19352 (linear+Abs layers compute
-Mahalanobis distance), arXiv:2411.17932 (perturbation evidence for distance
-representations), arXiv:2502.02103 (distance vs intensity; bias-free final
-layers), arXiv:2512.24780 (gradient descent on LSE is implicit EM; the
-gradient–responsibility identity this paper starts from), arXiv:2601.06478
-(decoder-free SAE; InfoMax as neural log-determinant; the Adam-vs-SGD anomaly
-E2b closes). This paper supplies the volume term's scale component: InfoMax
-controls the activation distribution, and scale is the degree of freedom it
-leaves open — exhibited in closed form in Section 5.
+**Metric learning.** L2-constrained softmax (Ranjan et al., 2017), NormFace
+(Wang et al., 2017), CosFace (Wang et al., 2018), and ArcFace (Deng et al.,
+2019) normalize weights and features onto hyperspheres with a fixed scale
+factor $s$, recognizing that angular separation governs verification while
+softmax rewards norm growth. Those methods engineered both the per-row unit
+norm and fixed global scale of our E2 interventions for representation quality;
+we connect them to calibration and show that constraining only the head fails
+under Adam when upstream homogeneous layers remain free.
 
-*Citation hygiene before freeze:* verify the exact wording and page of the
-Mukhoti et al. "weight magnification" quote; verify Guo et al.'s weight-decay
-observation phrasing; cite the specific LogitNorm figure showing norm growth
-after accuracy saturation.
+**Predecessor framework.** Earlier papers in this series developed distance
+interpretations of neural activations (arXiv:2410.19352; 2411.17932;
+2502.02103), derived the gradient–responsibility identity reading gradient
+descent on LSE as implicit EM (arXiv:2512.24780), and introduced a
+decoder-free sparse autoencoder regularized with variance and decorrelation
+terms (arXiv:2601.06478). Section 5 resolves the Adam-vs-SGD loss anomaly
+reported in arXiv:2601.06478 directly in closed form.

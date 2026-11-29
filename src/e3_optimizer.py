@@ -1,15 +1,25 @@
-"""E3 -- optimizer asymmetry (novel result).
+"""E3 -- optimizer asymmetry and advection vs. diffusion.
 
-SGD vs Adam vs AdamW, same MLP architecture, lr grid. Logs the radial fraction
-of the *realized step* delta-W (rho_step, theory.md S4) -- the claim is about
-step budget, and for adaptive optimizers rho_step != rho_grad. rho_grad is
-logged alongside for reference.
+SGD vs Adam vs AdamW, same MLP architecture, lr grid (including clearly
+separated Adam/AdamW learning rates).
 
-Prediction addressed: P9 (time-averaged post-separation rho_step(Adam) >
-1.5 x rho_step(SGD), robust across the lr grid).
+Logs:
+  - Per step: rho_step_global, rho_step_row, rho_grad_global, w_norm, loss
+  - Per epoch:
+      * ep_rho_disp_global, ep_rho_disp_row (and centered version)
+      * exact norm-squared transport decomposition (theory.md S4.1):
+          ep_dw2_total  = ||W_end||^2 - ||W_start||^2
+          ep_adv_epoch  = 2<W_start, dW_ep>,      ep_diff_epoch = ||dW_ep||^2
+          ep_adv_steps  = sum_t 2<W_t, dW_t>,     ep_diff_steps = sum_t ||dW_t||^2
+      * softmax shift-invariance diagnostic:
+          ep_shift_frac       = fraction of ||W||_F^2 in the 1 u^T subspace
+          ep_w_norm_centered  = ||W - mean_row(W)||_F
+      * ep_train_loss, ep_train_err, ep_test_acc, ep_test_ece, ep_conf_minus_acc
+
+Prediction addressed: P9 and its replacement transport-mechanism analysis.
 
 Usage:
-  python src/e3_optimizer.py --optimizer adam --lr 1e-3 --seed 0 --out results/e3/
+  python src/e3_optimizer.py --optimizer adam --lr 3e-4 --seed 0 --out results/e3/
 """
 
 import argparse
@@ -20,12 +30,17 @@ import torch.nn.functional as F
 
 from common import (
     MLP,
+    center_rows,
+    ece,
+    mean_conf_minus_acc,
     mnist_tensors,
+    norm_sq_decomposition,
     r5,
     rho_global,
     rho_row,
     save_json,
     set_seed,
+    shift_fraction,
 )
 
 
@@ -38,17 +53,21 @@ def main():
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--hidden", type=int, default=256)
     ap.add_argument("--out", default="results/e3/")
+    ap.add_argument("--device", default="cpu")
     ap.add_argument("--threads", type=int, default=1)
     args = ap.parse_args()
 
     torch.set_num_threads(args.threads)
     set_seed(args.seed)
+    dev = torch.device(args.device)
 
     xtr, ytr = mnist_tensors(train=True)
     xte, yte = mnist_tensors(train=False)
+    xtr, ytr = xtr.to(dev), ytr.to(dev)
+    xte, yte = xte.to(dev), yte.to(dev)
     n = len(xtr)
 
-    model = MLP(hidden=args.hidden)
+    model = MLP(hidden=args.hidden).to(dev)
     opt = {
         "sgd": lambda p: torch.optim.SGD(p, lr=args.lr),
         "adam": lambda p: torch.optim.Adam(p, lr=args.lr),
@@ -59,17 +78,21 @@ def main():
     m = {k: [] for k in [
         "rho_step_global", "rho_step_row", "rho_grad_global",            # per step
         "w_norm", "loss",
-        "ep_train_err", "ep_test_acc",                                   # per epoch
-        # aggregate estimator (amendment A1): rho of the epoch displacement.
-        # Per-step minibatch rho is noise-dominated; the optimizer comparison
-        # is about where the *accumulated* step budget goes.
-        "ep_rho_disp_global", "ep_rho_disp_row",
+        "ep_train_loss", "ep_train_err", "ep_test_acc",                  # per epoch
+        "ep_test_ece", "ep_conf_minus_acc",
+        "ep_rho_disp_global", "ep_rho_disp_row", "ep_rho_disp_centered",
+        "ep_dw2_total", "ep_adv_epoch", "ep_diff_epoch",
+        "ep_adv_steps", "ep_diff_steps",
+        "ep_shift_frac", "ep_w_norm_centered",
     ]}
     t0 = time.time()
 
     for epoch in range(args.epochs):
         W_start = W.detach().clone()
-        perm = torch.randperm(n)
+        adv_steps_sum = torch.zeros((), device=dev)
+        diff_steps_sum = torch.zeros((), device=dev)
+        rsg_buf, rsr_buf, rgg_buf, wn_buf, ls_buf = [], [], [], [], []
+        perm = torch.randperm(n).to(dev)
         model.train()
         for i in range(0, n - args.batch + 1, args.batch):
             idx = perm[i:i + args.batch]
@@ -77,33 +100,65 @@ def main():
             loss = F.cross_entropy(model(xtr[idx]), ytr[idx])
             loss.backward()
             W_before = W.detach().clone()
-            m["rho_grad_global"].append(r5(rho_global(W.grad, W)))
+            G = W.grad.detach()
+            gden = (G * G).sum().clamp(min=1e-30)
+            cg = (G * W_before).sum() / W_before.norm()
+            rgg_buf.append(cg * cg / gden)
             opt.step()
             dW = W.detach() - W_before
-            # rho_step decomposes the realized update at the pre-step iterate
-            m["rho_step_global"].append(r5(rho_global(dW, W_before)))
-            m["rho_step_row"].append(r5(rho_row(dW, W_before)))
-            m["w_norm"].append(r5(float(W.detach().norm())))
-            m["loss"].append(r5(float(loss)))
+            adv_steps_sum = adv_steps_sum + 2.0 * (W_before * dW).sum()
+            diff_steps_sum = diff_steps_sum + (dW * dW).sum()
+            dden = (dW * dW).sum().clamp(min=1e-30)
+            cd = (dW * W_before).sum() / W_before.norm()
+            rsg_buf.append(cd * cd / dden)
+            Wn = W_before / W_before.norm(dim=1, keepdim=True)
+            cr = (dW * Wn).sum(dim=1)
+            rsr_buf.append((cr * cr).sum() / dden)
+            wn_buf.append(W.detach().norm())
+            ls_buf.append(loss.detach())
+        m["rho_grad_global"].extend(r5(x) for x in torch.stack(rgg_buf).cpu().tolist())
+        m["rho_step_global"].extend(r5(x) for x in torch.stack(rsg_buf).cpu().tolist())
+        m["rho_step_row"].extend(r5(x) for x in torch.stack(rsr_buf).cpu().tolist())
+        m["w_norm"].extend(r5(x) for x in torch.stack(wn_buf).cpu().tolist())
+        m["loss"].extend(r5(x) for x in torch.stack(ls_buf).cpu().tolist())
+        adv_steps_sum = float(adv_steps_sum.cpu())
+        diff_steps_sum = float(diff_steps_sum.cpu())
 
         dWe = W.detach() - W_start
+        tot_e, adv_e, diff_e = norm_sq_decomposition(W_start, dWe)
         m["ep_rho_disp_global"].append(r5(rho_global(dWe, W_start)))
         m["ep_rho_disp_row"].append(r5(rho_row(dWe, W_start)))
+        m["ep_rho_disp_centered"].append(
+            r5(rho_global(center_rows(dWe), center_rows(W_start))))
+        m["ep_dw2_total"].append(r5(tot_e))
+        m["ep_adv_epoch"].append(r5(adv_e))
+        m["ep_diff_epoch"].append(r5(diff_e))
+        m["ep_adv_steps"].append(r5(adv_steps_sum))
+        m["ep_diff_steps"].append(r5(diff_steps_sum))
+        m["ep_shift_frac"].append(r5(shift_fraction(W)))
+        m["ep_w_norm_centered"].append(r5(float(center_rows(W.detach()).norm())))
+
         model.eval()
         with torch.no_grad():
             ztr = torch.cat([model(xtr[j:j + 4096]) for j in range(0, n, 4096)])
             zte = torch.cat([model(xte[j:j + 4096]) for j in range(0, len(xte), 4096)])
+        m["ep_train_loss"].append(r5(float(F.cross_entropy(ztr, ytr))))
         m["ep_train_err"].append(r5(float((ztr.argmax(1) != ytr).float().mean())))
         m["ep_test_acc"].append(r5(float((zte.argmax(1) == yte).float().mean())))
-        print(f"{args.optimizer} lr={args.lr} seed {args.seed} epoch {epoch:3d}  "
-              f"err {m['ep_train_err'][-1]:.5f}  "
-              f"rho_disp_g {m['ep_rho_disp_global'][-1]:.3f}  "
-              f"({time.time() - t0:.0f}s)", flush=True)
+        m["ep_test_ece"].append(r5(ece(zte, yte)))
+        m["ep_conf_minus_acc"].append(r5(mean_conf_minus_acc(zte, yte)))
+
+    q = args.epochs // 4
+    print(f"{args.optimizer:<5} lr={args.lr:<7g} s{args.seed}  "
+          f"err={m['ep_train_err'][-1]:.5f} rho_d={sum(m['ep_rho_disp_global'][-q:])/q:.3f} "
+          f"dw2={sum(m['ep_dw2_total'][-q:])/q:+.3f} "
+          f"adv_s={sum(m['ep_adv_steps'][-q:])/q:+.3f} diff_s={sum(m['ep_diff_steps'][-q:])/q:+.3f} "
+          f"adv_e={sum(m['ep_adv_epoch'][-q:])/q:+.3f} diff_e={sum(m['ep_diff_epoch'][-q:])/q:+.3f} "
+          f"shift={m['ep_shift_frac'][-1]:.4f} ({time.time() - t0:.1f}s)", flush=True)
 
     tag = f"e3_{args.optimizer}_lr{args.lr:g}_seed{args.seed}"
     save_json(f"{args.out.rstrip('/')}/{tag}.json",
               {"config": vars(args), "metrics": m})
-    print(f"saved {tag}.json  total {time.time() - t0:.0f}s")
 
 
 if __name__ == "__main__":

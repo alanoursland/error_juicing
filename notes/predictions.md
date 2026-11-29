@@ -144,6 +144,39 @@ or probe accuracy degrades materially under the constraint.
 started is recorded here with a date and reason; the original text above is never
 edited.)
 
+**A3 (2026-11-28, independent technical audit and fixes).** Five code/metric
+defects were identified and corrected without altering any original prediction
+text above:
+1. `e4_recompute_ece.py` had fit post-hoc T* on raw `z` rather than deployed
+   `z_dep = z / T_learned` for the `temperature` arm, shifting `temperature`
+   by `+log(2.39)` on Figure 6 Panel A and creating a spurious violation of
+   monotonicity in `|log T*|` among overconfident arms. Fixed to fit `T*_dep`
+   on `z_dep` using a deterministic 5k/5k cal-val/eval split of the CIFAR-10
+   test set (plus full-10k diagnostics and LogitNorm normalized-deployment ECE).
+2. `logit_radial_step` had defined `R` as unsigned `cos²θ · ‖dz‖`, causing
+   48–63% of E4's `R` to accumulate on epochs where `‖z‖` *shrank* (especially
+   `weight_decay` and `logitnorm`). Updated `src/common.py` to compute
+   class-centered signed radial displacement `ẑ_c · dz_c` for future runs;
+   E4 reports both the legacy registered `R` (explaining its failure) and the
+   corrected deployed scale axis `log T*_dep` and `‖z_dep‖`.
+3. `e2_intervention.py` had not logged `body_norm` or signed calibration
+   (`mean(conf) - acc`, `T*`), leaving body leakage and `full`-arm
+   under-confidence unmeasured directly. Re-run with both logged.
+4. `e2b_sae.py` had not measured the ReLU sparsity premise (`min_j a_ij = 0`)
+   and had evaluated linear-probe quality with an unnormalized 20-epoch Adam
+   probe (vulnerable to 321× feature-scale differences). Re-run logging
+   `ep_frac_has_zero`, `ep_mean_inactive`, and BOTH the legacy raw probe and a
+   scale-invariant z-score-standardized L-BFGS linear probe. Also clarified
+   that in E2b the LSE term has positive scale derivative (`∂LSE/∂α ≥ 0`,
+   opposing growth) and the `-2K log α` outward payout comes from the unbounded
+   `-Σ log var(a_j)` regularizer.
+5. `e3_optimizer.py` had not measured the advection (`2⟨W, ΔW⟩`) and diffusion
+   (`‖ΔW‖²`) terms directly, nor shift-null drift (`1 uᵀ`), and its headline
+   `adam lr=1e-3` cell never reached `< 0.1%` train error (unseparated). Re-run
+   with exact per-step and per-epoch advection/diffusion logging, shift-null
+   fraction, and an expanded grid including clearly separated `adam`/`adamw`
+   (`lr = 1e-4, 3e-4, 1e-3`).
+
 **A2 (2026-06-10, after the first E2 grid, before its report).** The first E2
 grid (baseline/row/global × SGD/Adam) showed that head-only constraints leak:
 SGD plateaus at a structural floor (train loss 0.013 vs 0.0007 baseline) with

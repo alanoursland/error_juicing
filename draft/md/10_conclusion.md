@@ -1,27 +1,33 @@
 # 10. Conclusion
 
-Every log-sum-exp objective contains a direction that reduces loss without
-changing anything a practitioner would call learning. We made that direction
-measurable (the radial/tangential decomposition and its estimator hierarchy),
-watched it absorb 85% of late-training travel while accuracy stood still,
-removed it and watched the loss floor, exhibited one objective where its
-payout is a closed-form −2K log α and explains a previously unexplained
-optimizer anomaly to within 9%, and showed that the same pathology travels by
-two different mechanisms — advection under SGD, diffusion under Adam — with
-the choice made by the objective's radial payout, not the optimizer alone.
+Once a classifier separates its training data (or whenever its aggregate radial
+derivative turns negative), cross-entropy contains a hard-decision-preserving
+descent direction — pure output scale — that lowers loss indefinitely while
+buying only confidence. We built a parameter-space radial/tangential
+decomposition and estimator hierarchy to measure it, watched it absorb 85% of
+late-training head travel on MNIST while accuracy stayed flat, removed it
+causally to floor the loss and cut calibration error by 63–64% under SGD while
+directly measuring Adam's scale leakage through a single homogeneous hidden
+layer, resolved the predecessor SAE's Adam–SGD loss anomaly in closed form
+(showing standardized feature quality is unchanged once a probe-scaling
+artifact is removed), measured exact advection vs. diffusion and shift-null
+drift across SGD, Adam, and AdamW, and evaluated six calibration training
+recipes on a common held-out scale axis.
 
-The unification is the point. Weight magnification in calibration, logit-norm
-growth in OOD detection, norm divergence in implicit-bias theory, and the
-normalized spheres of metric learning are one observation: the mixture
-likelihood that LSE silently approximates is missing its volume term, and
-training spends the surplus on confidence. The fixes from all four
-literatures price that term — and E4's U-shape shows they are a dial, not a
-switch: a model can be charged too much for volume as easily as too little,
-and miscalibration is the two-sided distance between the confidence scale a
-model deploys and the one its accuracy has earned.
+Across those experiments, one global scale degree of freedom accounts for most
+of the observed pathology: per-row scale drift is negligible compared to global
+scale ($\rho_{\mathrm{row}} - \rho_{\mathrm{global}} = 0.0057$), row and
+global constraints coincide, and a single held-out post-hoc temperature removes
+54–85% of every CIFAR-10 arm's miscalibration. Yet volume control is a
+two-sided dial rather than a switch — over-suppression in E2's full constraint
+and E4's label smoothing produces measured under-confidence ($T^* < 1$), and
+label smoothing additionally introduces an irreducible shape residual that no
+scalar temperature repairs.
 
-Three of twelve registered predictions failed, and each failure bought the
-paper its sharpest result: the estimator hierarchy, the transport-mechanism
-split, and the two-sided law. The volume term LSE forgot is measurable,
-removable, and — within this study — sufficient to explain the anomalies it
-created.
+Several registered predictions failed or split across estimators (P2, P4-full,
+P9-disp, P10, P11a, P11c), and auditing the experiments directly uncovered
+subtle measurement traps — unsigned radial integrals, unnormalized linear
+probes, raw-vs-deployed temperature fits, and unseparated high-LR Adam runs.
+Addressing each trap directly replaced convenient narratives with tighter,
+verified mechanisms: the scale degree of freedom in log-sum-exp objectives is
+measurable, removable, and quantifiable as a two-sided dial on confidence.

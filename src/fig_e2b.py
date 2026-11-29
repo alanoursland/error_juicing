@@ -81,8 +81,8 @@ fig.savefig("reports/fig_e2b_sae.png", dpi=180)
 fig.savefig("reports/fig_e2b_sae.pdf")
 print("wrote reports/fig_e2b_sae.png")
 
-print(f"\n{'arm':<13}{'opt':<7}{'final loss':<18}{'|Wb| end':<12}"
-      f"{'rho_disp lastq':<16}{'probe acc'}")
+print(f"\n{'arm':<13}{'opt':<7}{'final loss':<17}{'|Wb| end':<10}"
+      f"{'rho_disp':<10}{'has0':<9}{'inact':<8}{'probe_std':<11}{'probe_raw'}")
 gaps = {}
 for arm in ["baseline", "constrained"]:
     for opt in ["sgd", "adam"]:
@@ -92,10 +92,15 @@ for arm in ["baseline", "constrained"]:
         wn = agg(arm, opt, "ep_wb_norm")[:, -1]
         rd = agg(arm, opt, "ep_rho_disp_joint")
         q = rd.shape[1] // 4
-        pa = np.array([d["probe_acc"] for d in runs[(arm, opt)]])
+        h0 = agg(arm, opt, "ep_frac_has_zero")[:, -1]
+        ia = agg(arm, opt, "ep_mean_inactive")[:, -1]
+        ps = np.array([d.get("probe_acc_std", d["probe_acc"]) for d in runs[(arm, opt)]])
+        pr = np.array([d.get("probe_acc_raw", d["probe_acc"]) for d in runs[(arm, opt)]])
         gaps[(arm, opt)] = fl.mean()
-        print(f"{arm:<13}{opt:<7}{fl.mean():9.1f}+-{fl.std():5.1f}  "
-              f"{wn.mean():<12.1f}{rd[:, -q:].mean():<16.4f}{pa.mean():.4f}")
+        print(f"{arm:<13}{opt:<7}{fl.mean():8.1f}+-{fl.std():5.1f}  "
+              f"{wn.mean():<10.1f}{rd[:, -q:].mean():<10.4f}"
+              f"{h0.mean():<9.4f}{ia.mean():<8.1f}"
+              f"{ps.mean():.4f}+-{ps.std():.3f} {pr.mean():.4f}")
 for arm in ["baseline", "constrained"]:
     if (arm, "sgd") in gaps and (arm, "adam") in gaps:
         print(f"SGD-Adam final-loss gap, {arm}: "

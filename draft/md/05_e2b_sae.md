@@ -1,76 +1,90 @@
-# 5. E2b — the exact case: the SAE anomaly is the volume term
+# 5. E2b — a closed-form scale payout: resolving the 2601 SAE anomaly
 
 The predecessor paper (arXiv:2601.06478) trained a decoder-free sparse
-autoencoder — a single Linear(784→64)+ReLU encoder under
-LSE + variance + decorrelation losses — and reported an anomaly it could not
-explain: Adam reaches roughly 50% lower loss than SGD, indefinitely, at
-identical feature quality. This section shows the anomaly is the volume term
-of Section 2.6, in closed form, and removes it.
+autoencoder — a single Linear($784 \to 64$)+ReLU encoder under
+LSE + variance + decorrelation losses — and reported an unexplained anomaly:
+Adam descends to substantially lower loss than SGD indefinitely, at similar
+feature quality. This section explains the anomaly in closed form as an
+unpriced scale degree of freedom, verifies the sparsity premise directly, and
+closes the gap under a joint norm constraint.
 
-## The closed form
+## The closed form (and how it differs from CE)
 
-Under a → αa, generated exactly by jointly scaling the encoder's (W, b)
-(ReLU is positively homogeneous):
+Under $a \to \alpha a$, generated exactly by jointly scaling $(W, b)$ because
+ReLU is positively homogeneous:
 
-- the decorrelation term is scale-invariant (correlations do not change);
-- the LSE term saturates: ReLU sparsity pins min_j a_ij = 0 per example, so
-  log Σ_j exp(−α a_ij) → log(#inactive units), a constant;
-- the variance term pays forever: −Σ_j log var(α a_j) = −2K log α − const.
+- The decorrelation term is strictly scale-invariant.
+- The LSE term $-\sum_i \log \sum_j \exp(-\alpha a_{ij})$ has **non-negative**
+  scale derivative $\partial \mathcal{L}_{\mathrm{LSE}} / \partial \alpha = +\sum_{i,j} r_{ij} a_{ij} \ge 0$:
+  it *opposes* scale growth, and saturates to $-\sum_i \log(\#\text{inactive units}_i)$
+  whenever $\min_j a_{ij} = 0$. Measuring directly across all 60,000 training
+  examples in every trained model confirms this premise holds for **100.0%**
+  of examples (mean 47.0–48.7 inactive units out of 64 in baselines, 23.5–31.4
+  in constrained runs).
+- The variance term $-\sum_j \log(\mathrm{var}(\alpha a_j) + \epsilon)$ pays
+  $-2K\log\alpha$ ($K = 64$) forever, because it penalizes small variance
+  without a matching upper bound.
 
-The objective therefore contains a persistent radial descent direction whose
-payout is logarithmic in scale: −2K log α with K = 64. InfoMax controls the
-activation distribution's shape; the scale is unpriced. Note the contrast
-with cross-entropy, where the radial payout collapses to an
-exponentially-vanishing gradient after separation. This difference selects
-the transport mechanism in Section 6.
+This reveals an important mechanistic contrast with supervised cross-entropy.
+In CE (Sections 3–4), the LSE objective *itself* generates the post-separation
+outward radial descent direction. In the 2601 SAE, LSE pushes inward (baseline
+Adam's LSE term is $-493$, worse than constrained Adam's $-508$), while the
+unbounded $-\log\mathrm{var}(a)$ regularizer creates a persistent logarithmic
+outward payout. Both objectives suffer from an unpriced global scale degree of
+freedom, though through different loss terms.
 
 ![Figure 3: the SAE anomaly and its removal](fig_e2b_sae.png)
 
-**Figure 3.** Faithful minimal reimplementation (their architecture, losses,
-data pipeline, and optimal learning rates: SGD 0.01, Adam 1e-3; 100 epochs;
-seeds {1,2,3}). **A.** Baseline losses descend indefinitely (Adam steeper);
-constrained arms (‖(W, b)‖ projected to its init value each step) are flat
-from epoch 1. **B.** The scale DOF: baseline ‖(W, b)‖ grows to 335 (SGD) and
-1479 (Adam); constrained arms hold 4.6. **C.** The epoch-displacement radial
-fraction on (W, b) exceeds 0.94 for *both* optimizers. **D.** The diverging
-loss component is the variance term, as the closed form requires.
+**Figure 3.** Faithful minimal reimplementation (architecture, losses, raw
+$[0,1]$ MNIST pixels, and optimal learning rates SGD 0.01, Adam $10^{-3}$;
+100 epochs; seeds $\{1,2,3\}$, matching the predecessor study). **A.** Baseline
+losses descend indefinitely while constrained arms ($\|(W,b)\|$ projected to
+its init norm $4.6$ after every step) plateau immediately. **B.** Baseline
+$\|(W,b)\|$ grows to $335$ (SGD) and $1477$ (Adam); constrained arms hold
+$4.6$. **C.** Epoch-displacement $\rho_{\mathrm{disp}}$ on $(W,b)$ exceeds
+$0.94$ for both optimizers. **D.** The diverging component is the variance
+term, matching the closed form.
 
 ## Results
 
-| arm | opt | final loss | ‖(W,b)‖ | ρ_disp | probe acc |
-|---|---|---|---|---|---|
-| baseline | sgd | −777.3 ± 45 | 335 | 0.98 | 0.9192 |
-| baseline | adam | −998.5 ± 0.6 | 1479 | 0.94 | 0.8943 |
-| constrained | sgd (lr 0.003) | −285.9 ± 26 | 4.6 | — | 0.9333 |
-| constrained | adam | −305.6 ± 0.1 | 4.6 | — | 0.9360 |
+| arm | opt | final loss | $\|(W,b)\|$ | $\rho_{\mathrm{disp}}$ | inactive / 64 | probe (std) | probe (raw) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| baseline | sgd | −777.4 ± 45.0 | 335 | 0.979 | 48.7 (100% $\ge 1$) | **0.9367 ± 0.001** | 0.9198 |
+| baseline | adam | −998.2 ± 0.4 | 1477 | 0.944 | 47.0 (100% $\ge 1$) | **0.9341 ± 0.002** | 0.8935 |
+| constrained | sgd (lr 0.003) | −285.7 ± 26.3 | 4.6 | 0.008 | 31.4 (100% $\ge 1$) | **0.9369 ± 0.002** | 0.9355 |
+| constrained | adam | −305.3 ± 0.3 | 4.6 | 0.020 | 23.5 (100% $\ge 1$) | **0.9358 ± 0.002** | 0.9348 |
 
-**The anomaly reproduces exactly (P12a: pass).** Baseline Adam reaches
-−998.5 ± 0.6 against the original repository's documented −999 ± 1 for the
-same configuration.
+**The anomaly reproduces and scale-accounting closes it (P12a, P12c, P7: pass).**
+Baseline Adam reaches $-998.2 \pm 0.4$ (matching the predecessor paper's
+$-999 \pm 1$). Adding back the predicted variance-scale payout
+$\mathrm{loss} + 2K\log(\|Wb\|_{\mathrm{end}}/\|Wb\|_{\mathrm{init}})$ moves
+baseline Adam to $-259 \pm 1$ and baseline SGD to $-228 \pm 42$ (with the
+remaining ~45 offset vs. constrained floors $-305$ / $-286$ accounted for by
+the shift in the saturated LSE and decorrelation terms). Roughly 74% of Adam's
+baseline loss depth is pure $-2K\log\alpha$ scale payout ($\alpha \approx 320\times$
+vs. SGD's $73\times$; SGD's higher seed variance $\pm 45$ reflects
+noise-limited scale climb at fixed lr 0.01).
 
-**The scale-accounting closes it (P12, P7).** Adding the predicted volume
-payout back to each baseline loss — loss + 2K log(‖Wb‖_end/‖Wb‖_init) — puts
-Adam at −260 ± 1 and SGD at −228 ± 42: the same range. Adam's entire
-advantage was climbing the scale axis further (α = 321× vs 73×); 74% of its
-total loss depth is the −2K log α payout. Under the constraint, with the
-learning rate re-tuned for the fixed-norm manifold (0.003; the
-unconstrained-optimal 0.01 stalls, and *larger* rates are worse — projection
-plus large steps acts as noise injection on the sphere), the raw Adam−SGD
-floor gap is 20, i.e. **9% of the baseline gap**, inside the registered 25%
-criterion. P7 passes on its intended testbed.
+Under the joint norm constraint, re-tuning SGD's learning rate for the
+fixed-norm manifold (lr $0.003$; transferring the unconstrained-optimal $0.01$
+stalls at $+85 \pm 151$, and larger rates $0.03\text{–}0.1$ worsen further
+because large steps followed by spherical projection inject noise) reduces the
+raw Adam–SGD final-loss gap from $220.8$ to $19.6$ — **8.9% of the baseline
+gap**, passing P7's 25% criterion on its intended testbed.
 
-**Features improve (P12d).** Linear-probe accuracy: constrained Adam 0.936
-and constrained SGD 0.933 are the two best feature sets in the study, above
-both baselines. Removing the juicing channel is not a tax on quality here; it
-is a subsidy. The anomaly never was about features.
+**Feature quality is unchanged — and requires a scale-invariant probe (P12d: pass).**
+Evaluated with a z-score-standardized L-BFGS multinomial logistic probe
+(`probe (std)`), all four converged models achieve statistically
+indistinguishable accuracy: baseline SGD $0.9367$, baseline Adam $0.9341$,
+constrained SGD $0.9369$, and constrained Adam $0.9358$. Notably, an
+unnormalized 20-epoch Adam probe (`probe (raw)`) drops baseline Adam to
+$0.8935$ purely because $320\times$-scaled activations saturate the probe's
+initial softmax — a cautionary measurement lesson that linear-probe comparisons
+across scale-unconstrained models must standardize features. Removing the scale
+degree of freedom neither taxes nor artificially boosts feature quality; the
+2601 optimizer anomaly was entirely scale.
 
-**Both optimizers advect (P12b: pass).** ρ_disp > 0.94 for SGD *and* Adam —
-unlike the CE testbed, where Adam's displacement was 0.3% radial. When the
-radial direction pays persistently, both optimizers pursue it directionally.
-This is the second half of the transport-mechanism claim that Section 6
-states in full.
-
-A methodological caveat worth one sentence in any intervention study:
-constraining the iterate changes the geometry the learning rate was tuned
-for; transferring the unconstrained-optimal rate manufactured a spurious
-optimizer gap until the sweep corrected it.
+**Both optimizers advect under persistent radial payout (P12b: pass).**
+$\rho_{\mathrm{disp}} > 0.94$ for both SGD ($0.979$) and Adam ($0.944$).
+When the objective supplies a persistent radial payout, both optimizers climb
+it directionally.

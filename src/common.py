@@ -24,6 +24,34 @@ import torch.nn.functional as F
 # ---------------------------------------------------------------------------
 
 
+def center_rows(W):
+    """Project out the softmax-invariant all-ones shift subspace 1 u^T."""
+    return W - W.mean(dim=0, keepdim=True)
+
+
+def shift_fraction(W):
+    """Fraction of ||W||_F^2 in the softmax-null shift subspace 1 u^T."""
+    W = W.detach()
+    den = float((W * W).sum())
+    if den == 0:
+        return 0.0
+    mean_row = W.mean(dim=0, keepdim=True)
+    shift_sq = float((mean_row * mean_row).sum()) * W.shape[0]
+    return shift_sq / den
+
+
+def norm_sq_decomposition(W_before, dW):
+    """Exact identity: ||W+dW||^2 - ||W||^2 = 2<W, dW> + ||dW||^2.
+
+    Returns (total, advection, diffusion) as floats.
+    """
+    W_b = W_before.detach().flatten()
+    d = dW.detach().flatten()
+    adv = float(2.0 * (W_b @ d))
+    diff = float(d @ d)
+    return adv + diff, adv, diff
+
+
 def decompose_global(G, W):
     """Project G onto span{W} (1-D, Frobenius). Returns (G_rad, G_tan)."""
     Wf, Gf = W.flatten(), G.flatten()
@@ -78,24 +106,34 @@ def rho_global_joint(G, W, gb, b):
 # ---------------------------------------------------------------------------
 
 
-def logit_radial_step(z_prev, z_curr):
-    """Per-example radial fraction of dz between consecutive logged points,
-    and the radial-weighted / unweighted norm motion.
+def logit_radial_step(z_prev, z_curr, center=True):
+    """Per-example radial fraction and signed radial motion of dz between
+    consecutive logged points (theory.md S6).
 
-    Returns (mean rho_logit, mean rho-weighted ||dz||, mean d||z||) over the
-    probe batch. Mean-per-step estimator (stabler; theory.md S6).
+    When center=True (default), subtracts the per-example mean across classes
+    before decomposing, projecting out the exact softmax/CE shift symmetry
+    z -> z + c*1.
+
+    Returns (mean rho_logit, mean signed_radial_dz, mean d||z||) over the
+    probe batch, where signed_radial_dz = z_hat . dz (positive = outward scale
+    growth, negative = inward shrinkage).
     """
+    if center:
+        z_prev = z_prev - z_prev.mean(dim=1, keepdim=True)
+        z_curr = z_curr - z_curr.mean(dim=1, keepdim=True)
     dz = z_curr - z_prev
     dz_norm = dz.norm(dim=1)
-    keep = dz_norm > 0
+    z_norm = z_prev.norm(dim=1)
+    keep = (dz_norm > 0) & (z_norm > 0)
     if keep.sum() == 0:
         return 0.0, 0.0, 0.0
-    z_hat = z_prev / z_prev.norm(dim=1, keepdim=True)
+    z_hat = torch.zeros_like(z_prev)
+    z_hat[keep] = z_prev[keep] / z_norm[keep, None]
     coef = (z_hat * dz).sum(dim=1)
-    rho = (coef**2 / dz_norm**2)[keep]
-    weighted = (rho * dz_norm[keep]).mean()
-    dznorm = (z_curr.norm(dim=1) - z_prev.norm(dim=1)).mean()
-    return float(rho.mean()), float(weighted), float(dznorm)
+    rho = (coef[keep] ** 2 / dz_norm[keep] ** 2)
+    signed_rad = coef.mean()
+    dznorm = (z_curr.norm(dim=1) - z_norm).mean()
+    return float(rho.mean()), float(signed_rad), float(dznorm)
 
 
 def responsibility_entropy(logits):
@@ -113,7 +151,7 @@ def ece(logits, labels, n_bins=15):
     """Standard expected calibration error, equal-width confidence bins."""
     conf, pred = F.softmax(logits, dim=1).max(dim=1)
     correct = (pred == labels).float()
-    edges = torch.linspace(0, 1, n_bins + 1)
+    edges = torch.linspace(0, 1, n_bins + 1, device=logits.device)
     total = 0.0
     for lo, hi in zip(edges[:-1], edges[1:]):
         m = (conf > lo) & (conf <= hi)
@@ -121,6 +159,31 @@ def ece(logits, labels, n_bins=15):
             continue
         total += float(m.float().mean() * (correct[m].mean() - conf[m].mean()).abs())
     return total
+
+
+def mean_conf_minus_acc(logits, labels):
+    """Signed calibration gap: mean confidence minus accuracy.
+    Positive = overconfident; negative = underconfident."""
+    conf, pred = F.softmax(logits, dim=1).max(dim=1)
+    correct = (pred == labels).float()
+    return float(conf.mean() - correct.mean())
+
+
+def fit_temperature(logits, labels):
+    """Post-hoc temperature scaling: minimize NLL over log T (Guo et al. 2017)."""
+    z = logits.detach().cpu().float()
+    y = labels.detach().cpu().long()
+    logT = torch.zeros(1, requires_grad=True)
+    opt = torch.optim.LBFGS([logT], lr=0.1, max_iter=100)
+
+    def closure():
+        opt.zero_grad()
+        loss = F.cross_entropy(z / logT.exp(), y)
+        loss.backward()
+        return loss
+
+    opt.step(closure)
+    return float(logT.exp())
 
 
 # ---------------------------------------------------------------------------
@@ -143,17 +206,20 @@ class MLP(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Data: MNIST fully in memory (fast on CPU; 60k x 784 floats ~ 188 MB)
+# Data: MNIST fully in memory (fast on CPU/GPU; 60k x 784 floats ~ 188 MB)
 # ---------------------------------------------------------------------------
 
-# _DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
-_DATA_DIR = "E:/ml_datasets"
+DATA_DIR = os.environ.get(
+    "ML_DATASETS_DIR",
+    "E:/ml_datasets" if os.path.isdir("E:/ml_datasets")
+    else os.path.join(os.path.dirname(__file__), "..", "data"),
+)
 
 
 def mnist_tensors(train=True):
     import torchvision
 
-    ds = torchvision.datasets.MNIST(_DATA_DIR, train=train, download=True)
+    ds = torchvision.datasets.MNIST(DATA_DIR, train=train, download=True)
     x = ds.data.float().div_(255.0).sub_(0.1307).div_(0.3081).unsqueeze(1)
     y = ds.targets.clone()
     return x, y

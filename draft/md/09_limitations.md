@@ -1,43 +1,51 @@
 # 9. Limitations and open questions
 
-**Scale of evidence.** MNIST and CIFAR-10; one architecture family per
-testbed (MLP, ResNet-18, one-layer SAE); three seeds per configuration.
-The decomposition and the closed-form SAE analysis are exact; every claim
-about magnitudes (85% radial travel, the U-shape, the 2.5× diffusion rate) is
-an empirical claim at this scale and should be read as such.
+**Scale of evidence and architectures.** All experiments run on MNIST and
+CIFAR-10 with one architecture family per testbed (MLP, ResNet-18, single-layer
+SAE) and three seeds per configuration. The algebraic identities (Euler radial
+derivative, nesting $\rho_{\mathrm{row}} \ge \rho_{\mathrm{global}}$, exact
+advection/diffusion split, and the SAE variance-scale payout) are exact, but
+all empirical magnitudes are specific to these benchmarks. In particular, **no
+transformer or LLM-scale run is included**; logit- and weight-norm growth are
+well documented in transformer pretraining where AdamW is the default, making a
+transformer-scale E3/E4 measurement the highest-leverage next step.
 
-**The inflection prediction remains untested.** P2 failed on MNIST for an
-identifiable reason — separation effectively happens in the first epoch — and
-its refined form (radial dominance tracks the responsibility-weighted correct
-fraction) has not yet been tested on a task that separates late. Label-noise
-MNIST or unaugmented CIFAR are the natural candidates.
+**The separation-aligned inflection (P2) remains untested on late-separating
+tasks.** P2 failed on MNIST because the aggregate radial derivative turns
+negative within epoch 1 (~95% accuracy). Testing whether $\rho_{\mathrm{disp}}$
+inflects sharply when the aggregate sign crosses zero late in training (e.g.,
+label-noise MNIST or unaugmented CIFAR) remains open.
 
 **Weight-level measurement is exact only at the head.** Deep homogeneous
-networks can place scale in any layer (Lyu and Li 2020); E2's leakage result
-is the constructive demonstration. The logit-level measurements are the
-mitigation, not a resolution: they observe the deployed scale without
-locating it. A layer-wise accounting of where scale accumulates is open.
+networks can relocate scale into upstream layers (Lyu and Li, 2020), as E2's
+body-norm measurement ($75\text{–}76$ under Adam) demonstrates directly.
+Logit-level diagnostics observe deployed scale without locating which layers
+supply it; a layer-wise scale-transport accounting across depth is open.
 
-**The U-shape's final form was identified post-hoc.** P10's monotone form
-was registered and failed; the scale/shape decomposition of Section 7 is the
-replacement. The deployment-corrected recomputation confirmed its sign
-structure (label smoothing alone under-confident) and the dominance of the
-global-scale component (63–90% removable by one scalar), but also showed
-that deployed ECE is not monotone in the scale gap |log T*| — the cost of a
-given log-scale error depends on the confidence distribution's shape. None
-of this refined form was pre-registered; a pre-registered replication on a
-second dataset is the proper check.
-
-**Diffusive norm growth lacks a theory.** E3 measured it: Adam at lr 1e-3
-grows ‖W‖² 2.5× faster than SGD while moving 0.3% radially. The dependence of
-the diffusion rate on learning rate, dimension, gradient noise, and the
-optimizer's normalization is unmodeled here, as is the boundary in
-objective-space (E2b vs E1) where transport switches from advection to
-diffusion. Both invite analysis.
+**E4's scale/shape law is post-hoc and single-dataset.** P10's monotone
+unsigned-$R$ prediction was falsified (partly because unsigned
+$\cos^2\theta \cdot \|dz\|$ miscounted inward shrinkage as positive growth, and
+partly because label smoothing overshoots into under-confidence). The refined
+two-sided scale/shape decomposition — 54–85% held-out ECE removal by one scalar
+and $\text{Spearman} = +1.000$ across overconfident arms in $|\log T^*_{\mathrm{dep}}|$
+— was identified post-hoc on CIFAR-10 and needs pre-registered replication on a
+second dataset. Likewise, LogitNorm was evaluated in our one-regularizer-at-a-time
+ablation with `wd = 0` (exposing its dependence on weight decay for raw-logit
+stability); adding a full 3-seed `logitnorm + wd` control arm is left as a
+direct follow-up.
 
 **Constraint experiments and learning-rate transfer.** E2b showed that
-projecting the iterate changes the geometry the learning rate was tuned for;
-the unconstrained-optimal rate manufactured a spurious optimizer gap until a
-sweep corrected it. Our own E2 full-arm numbers carry the same caveat — its
-under-confidence finding is robust across the arms but its exact floors were
-not lr-retuned per arm.
+projecting iterates onto a fixed-norm manifold changes the optimal SGD learning
+rate ($0.01 \to 0.003$). E2's `full` arm retained unconstrained learning rates
+and pinned the body at $1.0\times$ init norm (vs. $1.73\times$ for the head);
+while its signed under-confidence ($T^* = 0.75\text{–}0.77$) is consistent
+across seeds, exact loss floors under manifold-tuned learning rates were not
+swept in E2.
+
+**Theoretical characterization of the AdamW diffusion boundary.** E3 measured
+that plain Adam grows $\|W\|_F^2$ primarily by advection across all tested LRs
+($96\text{–}99.96\%$ at step level), whereas AdamW at high LR reaches an
+equilibrium where weight decay cancels epoch advection and tangential churn
+dominates net growth. Characterizing this boundary analytically as a function
+of learning rate, weight decay, dimension, and separation margin (extending
+spherical motion dynamics to non-zero radial CE gradients) remains open.

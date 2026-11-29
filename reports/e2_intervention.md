@@ -1,108 +1,74 @@
 # E2 lab report — the intervention
 
-Date: 2026-06-10. Written immediately after the runs, before drafting.
+Date: 2026-06-10 (re-run 2026-11-28 under amendment A3 to log `body_norm` and
+signed calibration diagnostics `conf - acc` and held-out $T^*$).
 
 ## Setup
 
 - Same MNIST MLP as E1 (784→256→bias-free head). 80 epochs, seeds {0, 1, 2},
   SGD lr 0.1 and Adam lr 1e-3. Four arms:
-  - **baseline** — unconstrained;
-  - **global** — ‖W‖_F of the head projected to √10 after every step
-    (fixed global temperature);
-  - **row** — head rows projected to unit norm after every step;
-  - **full** — row constraint on the head **plus** the body layer's (W1, b1)
-    jointly projected to its init norm. Added by amendment A2 after the first
-    grid exposed leakage (below).
+  - **baseline** — unconstrained (init $\|W\|_F = 1.83$, init $\|(W_1, b_1)\|_F = 9.23$);
+  - **global** — $\|W\|_F$ of the head projected to $\sqrt{10} \approx 3.162$
+    after every step (fixed global temperature; note this rescales the head by
+    $1.73\times$ at initialization);
+  - **row** — head rows projected to unit norm after every step ($\|W\|_F = \sqrt{10}$);
+  - **full** — row constraint on the head **plus** the body layer's $(W_1, b_1)$
+    jointly projected to its init norm ($9.23$). Added by amendment A2 after
+    the first grid exposed body leakage.
 - All constraints are post-step projections, not weight-norm
   reparametrization: the radial DOF is removed from the iterate without
-  changing the gradient geometry. (Optimization-side reviewers: projection
-  keeps the unconstrained gradient field and projects the *iterate*;
-  reparametrization changes the gradient itself via the chain rule. The two
-  have different dynamics; we test the former.)
-- Metrics: `results/e2/*.json` (24 runs); figure regenerates via
-  `src/fig_e2.py`. The second testbed (2601 decoder-free SAE) is deferred —
-  separate repo, name to be resolved.
+  changing the gradient geometry.
+- Signed calibration diagnostics: `conf - acc` (mean softmax confidence minus
+  test accuracy; positive = overconfident, negative = underconfident) and
+  post-hoc optimal temperature $T^*$ fit on a 5k validation half of the MNIST
+  test set (`T*_val`).
+- Metrics: `results/e2/*.json` (24 runs); figure regenerates via `src/fig_e2.py`.
 
 ## Results (3-seed mean ± std)
 
-| arm      | opt  | final train loss | test acc | test ECE |
-|----------|------|------------------|----------|----------|
-| baseline | sgd  | 0.0007 ± 0.0000  | 0.9824   | 0.0092   |
-| baseline | adam | 0.0065 ± 0.0034  | 0.9806   | 0.0164   |
-| global   | sgd  | 0.0129 ± 0.0003  | 0.9826   | **0.0033** |
-| global   | adam | 0.0001 ± 0.0000  | 0.9838   | 0.0102   |
-| row      | sgd  | 0.0133 ± 0.0004  | 0.9823   | **0.0032** |
-| row      | adam | 0.0027 ± 0.0037  | 0.9833   | 0.0107   |
-| full     | sgd  | 0.0519 ± 0.0009  | 0.9791   | 0.0165   |
-| full     | adam | 0.0876 ± 0.0025  | 0.9707   | 0.0199   |
+| arm      | opt  | final train loss | test acc       | test ECE       | conf − acc | $T^*_{\text{val}}$ | $\|(W_1,b_1)\|$ end |
+|----------|------|------------------|----------------|----------------|-----------:|-------------------:|--------------------:|
+| baseline | sgd  | 0.0007 ± 0.0000  | 0.9823 ± 0.0004 | 0.0094 ± 0.0006 |    +0.0092 |               1.77 |               14.71 |
+| baseline | adam | 0.0049 ± 0.0013  | 0.9803 ± 0.0008 | 0.0163 ± 0.0010 |    +0.0163 |               4.37 |               64.90 |
+| global   | sgd  | 0.0129 ± 0.0004  | 0.9824 ± 0.0011 | **0.0034 ± 0.0005** | **+0.0002** |          **1.03** |               21.05 |
+| global   | adam | 0.0001 ± 0.0000  | 0.9841 ± 0.0001 | 0.0102 ± 0.0001 |    +0.0101 |               2.10 |           **75.18** |
+| row      | sgd  | 0.0133 ± 0.0004  | 0.9823 ± 0.0009 | **0.0035 ± 0.0006** | **+0.0002** |          **1.03** |               21.13 |
+| row      | adam | 0.0001 ± 0.0000  | 0.9840 ± 0.0005 | 0.0103 ± 0.0005 |    +0.0101 |               2.05 |           **76.41** |
+| full     | sgd  | 0.0519 ± 0.0009  | 0.9793 ± 0.0011 | 0.0166 ± 0.0011 | **−0.0163** |          **0.75** |                9.23 |
+| full     | adam | 0.0874 ± 0.0025  | 0.9714 ± 0.0018 | 0.0201 ± 0.0023 | **−0.0195** |          **0.77** |                9.23 |
 
-Constraint sanity: baseline head norm grows 3.2 → ~12; all constrained arms
-hold ‖W‖_F = 3.162 exactly (figure panel D).
+Constraint sanity: baseline head norm grows $1.83 \to 10.83$ (SGD) / $11.73$
+(Adam); all constrained arms hold $\|W\|_F = 3.162$ exactly (figure panel D),
+and `full` holds $\|(W_1, b_1)\|_F = 9.23$ exactly.
 
 ## Results against registered predictions
 
 **P6 (structural floor / accuracy unchanged / ECE −30%) — PASS for SGD with
-head constraints; the rest is a split that is more informative than a pass.**
+head constraints; split across the remaining arms.**
 
-- *SGD + row/global*: train loss plateaus at ~0.013, an 18× floor above
-  baseline, while test accuracy is unchanged (Δ < 0.1%) and ECE improves
-  **64–65%**. This is the registered prediction, confirmed cleanly.
-- *Adam + row/global*: **no floor** — Adam reaches 0.0001–0.0027, lower than
-  its own unconstrained baseline. See Surprise 1.
-- *full*: a genuine floor for both optimizers (0.05–0.09), but accuracy drops
-  0.3% (SGD) / 1.0% (Adam) and **ECE worsens** relative to baseline. See
-  Surprise 2. P6's accuracy clause fails on full/adam; the ECE clause fails on
-  both full arms.
+- *SGD + row/global*: train loss plateaus at ~0.013 (18× above baseline), test
+  accuracy is unchanged (Δ < 0.01%), and ECE drops **63–64%** to 0.0034–0.0035,
+  landing essentially at zero signed miscalibration (`conf − acc = +0.0002`,
+  $T^* = 1.03$).
+- *Adam + row/global*: **no floor** — Adam reaches 0.0001, 50× lower than its
+  own unconstrained baseline, by driving the unconstrained body norm from 9.23
+  to **75.2–76.4** (vs. 64.9 in baseline Adam and 21.1 in constrained SGD).
+  Test predictions remain overconfident (`conf − acc = +0.0101`, $T^* = 2.05\text{–}2.10$).
+- *full*: a genuine floor for both optimizers (0.052 / 0.087), but accuracy
+  drops (0.3% SGD, 0.9% Adam) and ECE worsens relative to baseline. Signed
+  diagnostics confirm **under-confidence** across every seed:
+  `conf − acc = −0.0163` ($T^* = 0.75$) for SGD and `−0.0195` ($T^* = 0.77$)
+  for Adam. Note also that the `full` arm keeps the unconstrained learning
+  rates without manifold-specific LR retuning (see E2b's LR-transfer caveat).
 
 **P7 (Adam–SGD gap closes) — NOT EVALUABLE AS REGISTERED on this testbed.**
-The premise (Adam reaches lower loss than SGD at baseline — the 2601 anomaly)
-does not reproduce in this supervised CE setting: baseline SGD's final loss is
-~10× *lower* than Adam's (0.0007 vs 0.0065). The gap's sign then flips arm by
-arm (+ under head constraints, − under full). The 2601 anomaly is apparently
-specific to the SAE/LSE+InfoMax setting; evaluating P7 requires that testbed
-(blocked on the separate repo). Recorded plainly rather than reinterpreted.
+The premise (Adam reaching lower loss than SGD at baseline, as in 2601) does
+not hold here: baseline SGD reaches lower train loss than baseline Adam
+(0.0007 vs. 0.0049, because Adam at lr 1e-3 never reaches zero train error).
+P7 moves to the SAE testbed (E2b).
 
 **P8 (global vs per-row attribution) — ANSWERED: juicing is global.** The row
-and global arms are statistically indistinguishable in every metric (loss
-floor 0.0129 vs 0.0133; ECE 0.0033 vs 0.0032; accuracy identical). Per-row
-volume freedom beyond global temperature contributes nothing measurable on
-this task — consistent with E1's small ρ_row − ρ_global gap (~0.006). For the
-EM framing: the missing volume term is, empirically, one global scale, not K
-per-component scales.
-
-## Surprises (recorded before narrative shaping)
-
-1. **Head-only constraints leak, and Adam finds the leak.** With the head
-   frozen at fixed norm, the homogeneous body (Linear+ReLU) re-creates the
-   scale DOF; Adam drives through it to *lower-than-baseline* loss while SGD
-   barely uses it (SGD's persistence at the floor vs Adam's tunneling is
-   visible in the loss curves, panel B — Adam's constrained curves oscillate
-   violently around 1e-4). This is the README's "deep-network scale leakage"
-   risk demonstrated with a single hidden layer, it directly previews E3's
-   mechanism (Adam pursues the small-but-persistent scale gradient wherever it
-   lives), and it means E2-style interventions must be stated as *whole-network*
-   claims or they are not interventions at all. LogitNorm (output-level
-   normalization) is immune to this leak by construction — worth one sentence
-   in the draft.
-2. **Closing the leak overshoots: the full constraint causes
-   under-confidence.** With both layers norm-constrained, the model cannot
-   reach the confidence its accuracy warrants; ECE *worsens* (0.0165/0.0199 vs
-   0.0092 baseline) and accuracy drops — the body projection binds structural
-   directions (feature learning needs norm growth in the body), not just
-   scale. Volume control is therefore a *calibration dial, not a switch*: the
-   best calibration in the study is head-only constraint + SGD (ECE 0.0033),
-   where the radial DOF is suppressed at the output but features remain free.
-   This refines E4's expectation: fixes should help in proportion to radial
-   suppression *up to* the point where they bind structure.
-3. **Baseline Adam is worse-calibrated than baseline SGD** (0.0164 vs 0.0092)
-   at similar accuracy — consistent with Adam allocating more budget to
-   confidence sharpening, which E3 measures directly.
-
-## Verdict for the paper
-
-The causal claim survives in its precise form: removing the scale DOF *of the
-whole function* halts the loss descent (floor), and removing it at the output
-improves calibration substantially at zero accuracy cost — but only for the
-optimizer that wasn't actively hunting the leak. The leakage result upgrades a
-README risk into a headline finding and hands E3 its motivation. P7 moves to
-the SAE testbed. Proceed to E3.
+and global arms are virtually identical across every metric for both optimizers
+(SGD loss 0.0129 vs. 0.0133; ECE 0.0034 vs. 0.0035; $T^* = 1.03$ vs. $1.03$;
+body norm 21.05 vs. 21.13). Per-row volume freedom contributes nothing
+measurable beyond global scale, consistent with E1's $\rho_{\text{row}} - \rho_{\text{global}} = 0.0057$.

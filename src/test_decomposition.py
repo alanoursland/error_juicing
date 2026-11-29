@@ -16,12 +16,15 @@ import sys
 import torch
 
 from common import (
+    center_rows,
     decompose_global,
     decompose_row,
     logit_radial_step,
+    norm_sq_decomposition,
     rho_global,
     rho_global_joint,
     rho_row,
+    shift_fraction,
 )
 
 torch.set_default_dtype(torch.float64)
@@ -90,15 +93,37 @@ for W, G in random_pairs(n=5):
     check("G=(cW,cb): rho_joint=1",
           abs(rho_global_joint(3.0 * W, W, 3.0 * b, b) - 1) < ATOL)
 
-print("7. logit-level estimator sanity")
+print("7. logit-level estimator sanity (signed + shift-invariant)")
 z = torch.randn(32, 10, generator=torch.Generator().manual_seed(3))
-rho_l, _, _ = logit_radial_step(z, 1.5 * z)  # pure scaling of logits
-check("pure z-scaling: rho_logit=1", abs(rho_l - 1) < ATOL)
+zc = z - z.mean(dim=1, keepdim=True)
+rho_l, srad, dzn = logit_radial_step(z, 1.5 * z)  # pure outward scaling
+check("pure z-scaling (+): rho_logit=1", abs(rho_l - 1) < ATOL)
+check("pure z-scaling (+): signed_rad = +0.5||z_c||",
+      abs(srad - 0.5 * float(zc.norm(dim=1).mean())) < ATOL)
+rho_l, srad, dzn = logit_radial_step(z, 0.5 * z)  # pure inward shrinkage
+check("pure z-scaling (-): rho_logit=1", abs(rho_l - 1) < ATOL)
+check("pure z-scaling (-): signed_rad = -0.5||z_c||",
+      abs(srad + 0.5 * float(zc.norm(dim=1).mean())) < ATOL)
+rho_l, srad, dzn = logit_radial_step(z, z + 7.5)  # constant softmax-null shift
+check("constant shift: signed_rad=0", abs(srad) < ATOL)
+check("constant shift: dznorm=0", abs(dzn) < ATOL)
 dz = torch.randn(32, 10, generator=torch.Generator().manual_seed(4))
-zh = z / z.norm(dim=1, keepdim=True)
+dz = dz - dz.mean(dim=1, keepdim=True)
+zh = zc / zc.norm(dim=1, keepdim=True)
 dz = dz - (zh * dz).sum(dim=1, keepdim=True) * zh  # tangential displacement
-rho_l, _, _ = logit_radial_step(z, z + dz)
+rho_l, srad, _ = logit_radial_step(z, z + dz)
 check("tangential dz: rho_logit=0", rho_l < ATOL)
+check("tangential dz: signed_rad=0", abs(srad) < ATOL)
+
+print("8. advection/diffusion exact identity & shift-null fraction")
+for W, dW in random_pairs(n=5):
+    tot, adv, diff = norm_sq_decomposition(W, dW)
+    direct = float((W + dW).norm() ** 2 - W.norm() ** 2)
+    check("||W+dW||^2 - ||W||^2 = 2<W,dW> + ||dW||^2", abs(tot - direct) < ATOL)
+    check("centered W has shift_fraction=0", shift_fraction(center_rows(W)) < ATOL)
+    u = torch.randn(1, W.shape[1], generator=torch.Generator().manual_seed(5))
+    check("pure shift 1 u^T has shift_fraction=1",
+          abs(shift_fraction(u.expand_as(W)) - 1.0) < ATOL)
 
 if FAILURES:
     print(f"\n{len(FAILURES)} FAILURES")

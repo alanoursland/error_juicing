@@ -66,7 +66,8 @@ ax1.set_title("A. Radial fraction: three estimators (MNIST MLP, SGD)")
 
 # --- Panel B: norm growth + direction drift on log-t ---
 wn = stack("w_norm")[:, ::steps_per_epoch]
-band(ax2, ep, wn, r"$\|W\|_F$", "C0")
+ep1 = np.arange(1, epochs + 1)
+band(ax2, ep1, wn, r"$\|W\|_F$", "C0")
 ax2.set_xlabel("epoch")
 ax2.set_ylabel(r"$\|W\|_F$", color="C0")
 ax2.set_title("B. Norm grows; direction converges (drift, log axes)")

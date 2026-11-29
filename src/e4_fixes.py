@@ -34,10 +34,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 import yaml
 
-from common import ece, logit_radial_step, r5, save_json, set_seed
-
-# _DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
-_DATA_DIR = "E:/ml_datasets"
+from common import (
+    DATA_DIR,
+    ece,
+    logit_radial_step,
+    mean_conf_minus_acc,
+    r5,
+    save_json,
+    set_seed,
+)
 
 _MEAN = torch.tensor([0.4914, 0.4822, 0.4465]).view(1, 3, 1, 1)
 _STD = torch.tensor([0.2470, 0.2435, 0.2616]).view(1, 3, 1, 1)
@@ -58,8 +63,8 @@ def cifar10_tensors(smoke, device):
     """Whole dataset as uint8 tensors on the training device."""
     import torchvision
 
-    tr = torchvision.datasets.CIFAR10(_DATA_DIR, train=True, download=True)
-    te = torchvision.datasets.CIFAR10(_DATA_DIR, train=False, download=True)
+    tr = torchvision.datasets.CIFAR10(DATA_DIR, train=True, download=True)
+    te = torchvision.datasets.CIFAR10(DATA_DIR, train=False, download=True)
     xtr = torch.from_numpy(tr.data).permute(0, 3, 1, 2).contiguous()
     ytr = torch.tensor(tr.targets)
     xte = torch.from_numpy(te.data).permute(0, 3, 1, 2).contiguous()
@@ -227,16 +232,17 @@ def main():
                              for k in range(0, len(xte_n), 512)])
         yte_c = yte.cpu()
         if z_prev is not None:
-            rho_l, weighted, dzn = logit_radial_step(z_prev, z_probe)
+            rho_l, signed_rad, dzn = logit_radial_step(z_prev, z_probe)
             m["ep_rho_logit"].append(r5(rho_l))
-            m["ep_R_increment"].append(r5(weighted))
+            m["ep_R_increment"].append(r5(signed_rad))
             m["ep_dznorm"].append(r5(dzn))
         z_prev = z_probe
+        zte_dep = zte / float(temp_param.exp()) if arm == "temperature" else zte
         m["ep_z_norm"].append(r5(float(z_probe.norm(dim=1).mean())))
         m["ep_train_loss"].append(r5(run_loss / count))
         m["ep_train_err"].append(r5(run_err / count))
-        m["ep_test_acc"].append(r5(float((zte.argmax(1) == yte_c).float().mean())))
-        m["ep_test_ece"].append(r5(ece(zte, yte_c)))
+        m["ep_test_acc"].append(r5(float((zte_dep.argmax(1) == yte_c).float().mean())))
+        m["ep_test_ece"].append(r5(ece(zte_dep, yte_c)))
         m["ep_temp"].append(r5(float(temp_param.exp())))
         print(f"{tag} epoch {epoch:3d}  loss {m['ep_train_loss'][-1]:.4f}  "
               f"acc {m['ep_test_acc'][-1]:.4f}  ece {m['ep_test_ece'][-1]:.4f}  "

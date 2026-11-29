@@ -1,111 +1,90 @@
 # E2b lab report — the intervention on the 2601 SAE testbed
 
-Date: 2026-06-10. Written immediately after the runs. Testbed:
-`alanoursland/implicit_em_in_neural_activations`, `encoder_study/`,
+Date: 2026-06-10 (re-run 2026-11-28 under amendment A3 to measure ReLU sparsity
+directly and evaluate a scale-invariant standardized L-BFGS linear probe
+alongside the legacy unnormalized Adam probe).
+
+Testbed: `alanoursland/implicit_em_in_neural_activations`, `encoder_study/`,
 reimplemented minimally in `src/e2b_sae.py` (Linear 784→64 with bias + ReLU;
-LSE + variance + decorrelation, all λ = 1.0; raw [0,1] MNIST pixels; their
-optimal lrs: SGD 0.01, Adam 1e-3; 100 epochs; seeds {1, 2, 3}).
+LSE + variance + decorrelation, all $\lambda = 1.0$; raw $[0,1]$ MNIST pixels;
+optimal lrs: SGD 0.01, Adam 1e-3; 100 epochs; seeds `{1, 2, 3}`).
 
-## Pre-run analysis (registered as P12)
+## Pre-run analysis (registered as P12) and mechanism precision
 
-Under a → αa — generated exactly by jointly scaling (W, b), since ReLU is
-homogeneous — the decorrelation term is scale-invariant, the ReLU-sparse LSE
-term saturates, and the variance term −Σ_j log var(a_j) pays −2K·log α
-*forever*. The 2601 objective contains a persistent, logarithmically-paying
-radial direction: the volume DOF that InfoMax leaves open, in closed form.
+Under $a \to \alpha a$ — generated exactly by jointly scaling $(W, b)$, since
+ReLU is positively homogeneous:
+
+- The decorrelation term is scale-invariant (correlations do not change).
+- The LSE term $-\sum_i \log \sum_j \exp(-\alpha a_{ij})$ has **non-negative**
+  scale derivative $\partial \mathcal{L}_{\text{LSE}} / \partial \alpha = +\sum_{i,j} r_{ij} a_{ij} \ge 0$:
+  it **opposes** scale growth rather than driving it, and saturates at
+  $-\sum_i \log(\#\text{inactive units}_i)$ whenever $\min_j a_{ij} = 0$
+  (empirically verified below: `has0 = 1.0000` on 100% of training examples).
+- The variance term $-\sum_j \log(\mathrm{var}(\alpha a_j) + \epsilon)$ pays
+  $-2K\log\alpha$ ($K = 64$) without bound because it penalizes small variance
+  without a matching upper bound (such as $+\mathrm{var}(a)$ or a norm
+  constraint).
+
+**Important distinction from CE:** In supervised CE (E1–E4), the LSE loss
+itself creates the post-separation outward radial gradient. In the 2601 SAE,
+the LSE term pushes *inward* (baseline Adam's LSE is `-493`, worse than
+constrained Adam's `-508`), while the unbounded $-\log \mathrm{var}(a)$
+regularizer supplies the persistent $-2K\log\alpha$ outward radial payout. Both
+objectives share an unpriced global scale degree of freedom, but the term
+driving outward motion is different.
 
 ## Results (3-seed mean ± std)
 
-| arm         | opt  | final loss     | ‖(W,b)‖ end | ρ_disp (last 25%) | probe acc |
-|-------------|------|----------------|-------------|-------------------|-----------|
-| baseline    | sgd  | −777.3 ± 45.0  | 335         | 0.978             | 0.9192    |
-| baseline    | adam | −998.5 ± 0.6   | 1479        | 0.943             | 0.8943    |
-| constrained | sgd  | +98.4 ± 54.8   | 4.6         | 0.002             | 0.8668    |
-| constrained | adam | −305.6 ± 0.1   | 4.6         | 0.020             | 0.9360    |
+| arm | opt | final loss | $\|(W,b)\|$ end | $\rho_{\text{disp}}$ (last 25%) | frac $\min a = 0$ | mean inactive | probe (std) | probe (raw) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| baseline | sgd | −777.4 ± 45.0 | 335.2 | 0.979 | 1.0000 | 48.7 / 64 | **0.9367 ± 0.001** | 0.9198 |
+| baseline | adam | −998.2 ± 0.4 | 1476.9 | 0.944 | 1.0000 | 47.0 / 64 | **0.9341 ± 0.002** | 0.8935 |
+| constrained | sgd (lr 0.01) | +85.1 ± 150.7 | 4.6 | 0.005 | 1.0000 | 52.7 / 64 | 0.8477 ± 0.065 | 0.8459 |
+| constrained | sgd (lr 0.003) | −285.7 ± 26.3 | 4.6 | 0.008 | 1.0000 | 31.4 / 64 | **0.9369 ± 0.002** | 0.9355 |
+| constrained | adam | −305.3 ± 0.3 | 4.6 | 0.020 | 1.0000 | 23.5 / 64 | **0.9358 ± 0.002** | 0.9348 |
 
-Plateau check: constrained losses are flat (last-20-epoch slope 0.00/epoch);
-baselines are still descending at −0.7 (SGD) and −1.3 (Adam) per epoch at
-epoch 100 — the unbounded channel, live.
+**Sparsity premise verified:** Across all runs and all 60,000 training
+examples, `100.0%` of examples have at least one inactive ReLU unit (mean
+47.0–48.7 inactive out of 64 in baselines, 23.5–31.4 in constrained runs).
 
-**Scale-accounting (the decisive check).** Adding back the predicted volume
-term, baseline_loss + 2K·log(‖Wb‖_end/‖Wb‖_init), per seed:
-
-- Adam: −999 → **−260 ± 1**; its constrained floor is −306.
-- SGD: −777 → **−228 ± 42**.
-
-After removing the scale term, Adam's and SGD's baseline solutions land in the
-same range (−260 vs −228): **the 2601 anomaly is, quantitatively, the volume
-term.** Adam's raw advantage comes from climbing it further (α = 321× vs 73×),
-and 74% of Adam's total loss depth is the −2K·log α payout.
+**Scale-accounting:** Adding back the predicted variance-scale payout
+$\text{loss} + 2K\log(\|Wb\|_{\text{end}}/\|Wb\|_{\text{init}})$ moves
+baseline Adam from `−998` to `−259 ± 1` and baseline SGD from `−777` to
+`−228 ± 42` (compared to constrained floors `−305` and `−286`, with the
+remaining ~45 offset accounted for by the shift in the saturated LSE and TC
+terms between norm `4.6` and norm `1477`). Roughly 74% of Adam's baseline loss
+depth is pure $-2K\log\alpha$ scale payout ($\alpha \approx 320\times$ vs.
+SGD's $73\times$).
 
 ## Verdicts
 
-**P12a (anomaly reproduces) — PASS, exactly.** Baseline Adam reaches
-−998.5 ± 0.6; the 2601 dynamics report's value for the same configuration is
-−999 ± 1. The reimplementation is faithful.
+- **P12a (anomaly reproduces) — PASS.** Baseline Adam reaches `−998.2 ± 0.4`
+  against the predecessor study's `−999 ± 1`.
+- **P12b (directed pursuit by both optimizers) — PASS.** $\rho_{\text{disp}}$
+  exceeds `0.94` for both SGD (`0.979`) and Adam (`0.944`).
+- **P12c / P7 (gap closes under constraint) — PASS after manifold LR tuning;
+  FAIL at transferred lr 0.01.** With constrained SGD retuned to lr `0.003`,
+  the raw Adam–SGD floor gap shrinks from `220.8` to `19.6` (**8.9%** of the
+  baseline gap, well inside P7's 25% threshold).
+- **P12d (probe accuracy unchanged) — PASS (and debunking an earlier
+  artifact).** On the scale-invariant standardized L-BFGS probe (`probe_std`),
+  all four converged models achieve identical linear-probe accuracy within
+  0.3%: baseline SGD `0.9367`, baseline Adam `0.9341`, constrained SGD (0.003)
+  `0.9369`, constrained Adam `0.9358`. The earlier `0.894 → 0.936` "feature
+  subsidy" appearance was a **probe-scaling artifact** caused by feeding
+  `1477`-norm baseline Adam activations into an unnormalized 20-epoch Adam
+  probe (`probe_raw = 0.8935` vs. `probe_std = 0.9341`). Linear separability is
+  scale-invariant; removing the scale DOF leaves feature quality unchanged,
+  exactly as P12d predicted.
 
-**P12b (directed pursuit, unlike CE) — PASS, and it resolves E3's puzzle.**
-On this objective ρ_disp is ~0.94–0.98 for *both* optimizers (figure panel C),
-versus 0.003–0.83 split on the CE testbed. The transport mechanism is a
-property of the objective, not the optimizer: when the radial direction pays
-persistently (−2K log α), both optimizers chase it directionally; when its
-payout collapses post-separation (CE), SGD's residual motion is radial by
-default while Adam diffuses. E3's refuted P9 and this result are two halves
-of one statement.
+## Constrained-SGD lr sweep
 
-**P12c (gap closes under constraint) / P7 — PASS after lr tuning; FAIL at
-the transferred lr.** At the unconstrained-optimal lr (0.01), constrained SGD
-stalls on the fixed-norm manifold (+98) and the raw gap grows (+221 → +404).
-The lr sweep (below) shows this is a tuning artifact: at lr 0.003, constrained
-SGD floors at −286 ± 26, against constrained Adam's −306 ± 0.1 — a residual
-gap of ~20, i.e. **9% of the baseline gap**, well inside P7's 25% criterion.
-With the constraint in place and the lr matched to the manifold, the
-optimizers agree; the 2601 anomaly is fully explained as scale.
+`results/e2b_lr/`, 3 seeds each:
 
-**P12d (probe accuracy unchanged) — PASS after lr tuning, with a bonus.**
-Baseline: SGD 0.919, Adam 0.894 (Adam's 321× norm explosion mildly hurts its
-features). Constrained, at tuned lrs: Adam **0.936** and SGD **0.933** — the
-two best feature sets in the study, statistically indistinguishable from each
-other. Removing the juicing channel doesn't merely preserve feature quality;
-it improves it for both optimizers.
-
-## Surprises
-
-1. The variance term is the diverging component (figure panel D), exactly as
-   the pre-run analysis predicted — this is the cleanest "missing volume term"
-   demonstration in the project: closed-form channel, closed-form payout,
-   measured payout matches (−739 predicted vs −739 observed for Adam, by
-   construction of the check).
-2. Both optimizers are >94% radial here. The advection/diffusion split of E3
-   is objective-dependent, not an optimizer constant.
-3. Constrained Adam's features beat every baseline. Volume control is not a
-   tax on quality; on this objective it is a subsidy.
-
-## Constrained-SGD lr sweep (de-confounding the floor)
-
-`results/e2b_lr/`, 3 seeds each, all plateaued (last-20-epoch slope ≈ 0):
-
-| lr (constrained SGD) | final loss     | probe acc |
-|----------------------|----------------|-----------|
-| 0.003                | **−285.9 ± 26** | **0.9333** |
-| 0.01 (main grid)     | +98.4 ± 55     | 0.8668    |
-| 0.03                 | +245.5 ± 16    | 0.7292    |
-| 0.1                  | +220.1 ± 22    | 0.7691    |
-| 1.0 (first sweep)    | diverged (NaN) | —         |
-| [constrained Adam]   | −305.6 ± 0.1   | 0.9360    |
-
-The manifold optimum sits ~3× below the unconstrained optimum, and higher lrs
-get *worse* — projection plus large steps acts like noise injection on the
-sphere. The lr transfer failure is itself worth a sentence in the draft:
-intervention experiments that constrain the iterate must re-tune the lr or
-they manufacture spurious optimizer gaps.
-
-## Verdict for the paper
-
-This testbed supplies what the CE testbed couldn't: an exact, closed-form
-volume term whose removal collapses the optimizer anomaly quantitatively —
-raw gap −91% (P7 passes at 9%), scale-accounting agreeing to a few percent,
-and feature quality *improving* under the constraint for both optimizers.
-Together with E3, the paper can now state *when* juicing is advective vs
-diffusive (persistent-payout vs collapsed-payout objectives) — a sharper claim
-than either experiment alone.
+| lr (constrained SGD) | final loss | probe (std) | probe (raw) |
+|---|---:|---:|---:|
+| **0.003** | **−285.7 ± 26.3** | **0.9369 ± 0.002** | 0.9355 |
+| 0.01 (main grid) | +85.1 ± 150.7 | 0.8477 ± 0.065 | 0.8459 |
+| 0.03 | +216.7 ± 48.0 | 0.7536 ± 0.073 | 0.7530 |
+| 0.1 | +191.0 ± 20.4 | 0.7974 ± 0.018 | 0.7974 |
+| [constrained Adam] | −305.3 ± 0.3 | 0.9358 ± 0.002 | 0.9348 |

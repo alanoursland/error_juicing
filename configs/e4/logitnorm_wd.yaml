@@ -1,0 +1,8 @@
+# LogitNorm (Wei et al. 2022) WITH standard weight decay 5e-4 (their published CIFAR-10 recipe).
+arm: logitnorm_wd
+loss: logitnorm
+tau: 0.04
+epochs: 160
+batch: 128
+lr: 0.1
+weight_decay: 0.0005

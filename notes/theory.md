@@ -108,16 +108,26 @@ volume motion.
 5. **Purity**: G ∝ W ⇒ ρ_global = ρ_row = 1. G with ⟨g_j, ŵ_j⟩ = 0 for all j ⇒
    ρ_row = ρ_global = 0.
 
-### 3.4 Structure preservation
+### 3.4 Structure preservation and shift invariance
 
-Only the global direction is structure-preserving. For α > 0, softmax(αz) preserves
-the ordering of z, the argmax, and all pairwise logit differences up to a common
-factor; the induced classifier is identical. Per-row rescaling with unequal factors
-α_j changes relative logits (α_j w_jᵀh vs α_k w_kᵀh) and can flip the argmax —
-counterexample: K = 2, z = (1.0, 0.9), α = (1, 2) flips the prediction. The
-headline claim ("loss descends along a structure-preserving direction") therefore
-uses ρ_global. ρ_row is reported as the EM-facing quantity, never as the basis of
-the structure-preservation claim.
+Only the global direction is structure-preserving. For α > 0, scaling z → αz
+preserves the ordering of z, the argmax, and logit ratios z_i / z_j; pairwise
+logit differences z_i − z_j scale by α (which is precisely the confidence
+channel), so softmax responsibilities p = softmax(αz) sharpen rather than stay
+fixed. The induced hard classifier is identical. Per-row rescaling with unequal
+factors α_j changes relative ordering (α_j w_jᵀh vs α_k w_kᵀh) and can flip the
+argmax — counterexample: K = 2, z = (1.0, 0.9), α = (1, 2) flips the prediction.
+The headline claim ("loss descends along a structure-preserving direction")
+therefore uses ρ_global. ρ_row is reported as the EM-facing quantity, never as
+the basis of the structure-preservation claim.
+
+**Softmax shift symmetry.** Softmax and CE are additionally invariant to
+constant additive shifts z → z + c·1 (in weight space, W → W + 1 uᵀ for any
+u ∈ R^d). Because Σ_k (p_k − 1[k = y]) = 0, exact CE gradients are strictly
+orthogonal to 1 uᵀ, so plain SGD cannot drift into this null subspace. Adaptive
+coordinate-wise optimizers (Adam/AdamW) do not preserve zero row-sum, so E3 and
+the logit-level estimator track both raw norms and class-centered norms
+(projecting out 1 uᵀ / mean(z)) via `shift_fraction(W)` and `center_rows(W)`.
 
 ## 4. ρ_grad vs ρ_step
 
@@ -183,23 +193,22 @@ juicing in ResNets. The logit-level decomposition measures the same object at th
 output, regardless of where the parameters put it.
 
 Fix a probe set of n examples (held fixed across training; drawn from the train
-set). At logging step t with logits z_i(t) per example i, define the displacement
-dz_i = z_i(t) − z_i(t−1) between consecutive logged points and its radial fraction
+set). Center logits across classes first, z̃_i = z_i − mean_k(z_{i,k})·1, to
+project out the exact softmax shift symmetry z → z + c·1. At logging step t with
+displacement dz̃_i = z̃_i(t) − z̃_i(t−1) and unit direction ẑ_i = z̃_i(t−1)/‖z̃_i(t−1)‖:
 
-    ρ_logit,i(t) = (ẑ_i · dz_i)² / ‖dz_i‖²,    ẑ_i = z_i(t−1)/‖z_i(t−1)‖.
+    ρ_logit,i(t) = (ẑ_i · dz̃_i)² / ‖dz̃_i‖²,
+    s_rad,i(t)   = ẑ_i · dz̃_i     (signed radial displacement).
 
-Estimator: the **mean over probe examples at each logging step** (mean-per-step;
-stabler than integrating per-example first). The E4 headline metric is the
-integral over training,
-
-    R = Σ_t mean_i [ ρ_logit,i(t) · ‖dz_i(t)‖ ],
-
-i.e. radial-weighted logit motion. The unweighted curve ∫ d‖z‖ = Σ_t mean_i
-(‖z_i(t)‖ − ‖z_i(t−1)‖) is logged as a secondary curve: it is the LogitNorm
-literature's own measurement and the bridge to it.
-
-Auxiliary logit-level signals, logged at eval checkpoints: mean ‖z‖, responsibility
-entropy (mean per-example softmax entropy on the train set), margin distribution.
+**Note on R (updated post-audit):** The original E4 registration defined
+R_unsigned = Σ_t mean_i [ ρ_logit,i(t) · ‖dz_i(t)‖ ] = Σ_t mean_i [(ẑ_i · dz_i)² / ‖dz_i‖].
+Audit of the E4 runs showed this formula is flawed in two ways: it is unsigned
+(so inward shrinkage under weight decay or LogitNorm instability adds positive
+values — 48–63% of R_unsigned came from shrinking epochs!) and it weights by
+cos²θ rather than cos θ. `src/common.py`'s `logit_radial_step` now computes the
+centered, signed radial displacement `mean_i(ẑ_i · dz̃_i)` alongside `ρ_logit`
+and `d‖z̃‖`. For the committed E4 runs, both the legacy R_unsigned and the exact
+deployed logit norm ‖z_dep‖ / post-hoc scale gap log T*_dep are reported.
 
 ## 7. Relation to Soudry et al. (2018)
 

@@ -12,8 +12,14 @@ gradient–responsibility identity derives it rather than observes it.
   saturates ("NLL overfitting"); miscalibration worsens as weight decay decreases.
   Fixed: post-hoc temperature scaling — a single learned α on the logits.
 - Mukhoti, Kulharia, Sanyal, Golodetz, Torr, Dokania (2020), *Calibrating Deep
-  Neural Networks using Focal Loss*. Observed: cross-entropy "inherently induces
-  weight magnification"; focal loss damps it.
+  Neural Networks using Focal Loss*. Observed: cross-entropy induces weight
+  magnification; focal loss damps it (and explicitly cites Guo et al. 2017).
+- Bai, Mei, Wang, Xiong (2021), *A Geometric Perspective towards Neural
+  Calibration via Sensitivity Decomposition* (arXiv:2110.14577). Decomposes
+  softmax sensitivity into norm and angular components and links norm growth to
+  miscalibration. Closest geometric neighbor to our E4 analysis; our additions
+  are the parameter-space generator decomposition, the estimator hierarchy,
+  causal interventions with leakage analysis, and the optimizer transport split.
 
 Position: temperature scaling is exactly an after-the-fact correction of the scale
 DOF — it adjusts the one parameter our decomposition isolates, and its empirical
@@ -49,6 +55,26 @@ restored volume term.
   Networks*: extends norm-divergence + margin-direction results to deep
   homogeneous nets — the reason scale can hide in any layer (theory.md §6) and
   the justification for our logit-level measurements.
+- Poggio, Banburski, Liao (2020), *Theoretical issues in deep networks* /
+  *Complexity control by gradient descent in deep networks* (PNAS / Nature Comm.
+  2020): norm divergence under separability with normalized outputs determining
+  margin and generalization.
+
+## 3b. Optimizer-side radial projection & spherical dynamics
+
+- Heo, Chun, Oh, Han, Yun, Kim, Uh, Ha (ICLR 2021), *AdamP: Slowing Down the
+  Slowdown for Momentum Optimizers on Scale-invariant Weights* (arXiv:2006.08217).
+  Observed that momentum optimizers induce excessive norm growth on
+  BatchNorm-scale-invariant weights and projected out the radial component of
+  the update. Key contrast: AdamP targets BN-scale-invariant weights (zero
+  radial loss gradient — pure Pythagorean/diffusive growth); our head-level
+  analysis targets the softmax classifier where the radial direction is a
+  *strict descent direction* post-separation (advection vs. diffusion).
+- Wan, Zhu, Zhang, Sun (2021), *Spherical Motion Dynamics: Learning Dynamics of
+  Normalized Neural Network using SGD and Weight Decay* (NeurIPS 2021). Models
+  the equilibrium between weight decay and diffusive norm growth on
+  scale-invariant layers — the closest theoretical framework to §4.1's
+  advection/diffusion balance.
 
 Position — **handle with the most care; a reviewer will check**. Their theorem is
 the special case of our decomposition: linear model, separable data, gradient

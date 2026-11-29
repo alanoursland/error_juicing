@@ -30,12 +30,14 @@ with zero train error**. The displacement estimator rises smoothly from epoch 0
 full-batch estimator rises late (≈ epoch 50+) and noisily, also not aligned
 with the separation epoch (~34). Diagnosis in "Surprises" below.
 
-**P3 (drift decay, Soudry-consistent) — PASS, stronger than registered.**
+**P3 (drift decay, Soudry-consistent) — PASS.**
 Windowed drift ‖Ŵ(t) − Ŵ(t−k)‖ decays 0.55 → 0.0005. On log-log axes the late
-half is a clean power law with slope −0.98/−0.98/−1.05 (seeds 0/1/2). This is
-quantitatively the Soudry rate: if Ŵ(t) converges like 1/log t, the k-step
-windowed difference scales as k/(t log²t), i.e. slope −1 up to log corrections.
-The instrument reproduces the theorem's rate in the (near-)linear regime.
+half follows a clean power law with slope −0.98/−0.98/−1.05 (seeds 0/1/2),
+qualitatively matching the Soudry O(1/log t) convergence regime (note: over
+this exact finite window, the asymptotic k/(t log²t) formula has local log-log
+slope −1.19 in steps / −1.43 in epochs rather than −1.00; meanwhile post-separation
+‖W‖_F vs log t is linear with R² = 0.9977). The instrument reproduces the
+asymptotic norm-growth and direction-decay behavior cleanly.
 
 **P4 (late loss reduction is radial) — SPLIT VERDICT, report both.**
 Mean over the final quarter of training, by estimator (3-seed means):
