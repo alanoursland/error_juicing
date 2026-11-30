@@ -76,13 +76,15 @@ def main():
     W = model.head.weight
 
     m = {k: [] for k in [
-        "rho_step_global", "rho_step_row", "rho_grad_global",            # per step
+        "rho_step_global", "rho_step_row", "rho_step_centered", "rho_grad_global",
         "w_norm", "loss",
         "ep_train_loss", "ep_train_err", "ep_test_acc",                  # per epoch
         "ep_test_ece", "ep_conf_minus_acc",
         "ep_rho_disp_global", "ep_rho_disp_row", "ep_rho_disp_centered",
         "ep_dw2_total", "ep_adv_epoch", "ep_diff_epoch",
         "ep_adv_steps", "ep_diff_steps",
+        "ep_dw2_centered", "ep_adv_epoch_centered", "ep_diff_epoch_centered",
+        "ep_adv_steps_centered", "ep_diff_steps_centered",
         "ep_shift_frac", "ep_w_norm_centered",
     ]}
     t0 = time.time()
@@ -91,7 +93,9 @@ def main():
         W_start = W.detach().clone()
         adv_steps_sum = torch.zeros((), device=dev)
         diff_steps_sum = torch.zeros((), device=dev)
-        rsg_buf, rsr_buf, rgg_buf, wn_buf, ls_buf = [], [], [], [], []
+        adv_steps_cen_sum = torch.zeros((), device=dev)
+        diff_steps_cen_sum = torch.zeros((), device=dev)
+        rsg_buf, rsr_buf, rsc_buf, rgg_buf, wn_buf, ls_buf = [], [], [], [], [], []
         perm = torch.randperm(n).to(dev)
         model.train()
         for i in range(0, n - args.batch + 1, args.batch):
@@ -111,6 +115,13 @@ def main():
             dden = (dW * dW).sum().clamp(min=1e-30)
             cd = (dW * W_before).sum() / W_before.norm()
             rsg_buf.append(cd * cd / dden)
+            Wc_before = W_before - W_before.mean(dim=0, keepdim=True)
+            dWc = dW - dW.mean(dim=0, keepdim=True)
+            adv_steps_cen_sum = adv_steps_cen_sum + 2.0 * (Wc_before * dWc).sum()
+            diff_steps_cen_sum = diff_steps_cen_sum + (dWc * dWc).sum()
+            ddenc = (dWc * dWc).sum().clamp(min=1e-30)
+            cdc = (dWc * Wc_before).sum() / Wc_before.norm()
+            rsc_buf.append(cdc * cdc / ddenc)
             Wn = W_before / W_before.norm(dim=1, keepdim=True)
             cr = (dW * Wn).sum(dim=1)
             rsr_buf.append((cr * cr).sum() / dden)
@@ -119,22 +130,31 @@ def main():
         m["rho_grad_global"].extend(r5(x) for x in torch.stack(rgg_buf).cpu().tolist())
         m["rho_step_global"].extend(r5(x) for x in torch.stack(rsg_buf).cpu().tolist())
         m["rho_step_row"].extend(r5(x) for x in torch.stack(rsr_buf).cpu().tolist())
+        m["rho_step_centered"].extend(r5(x) for x in torch.stack(rsc_buf).cpu().tolist())
         m["w_norm"].extend(r5(x) for x in torch.stack(wn_buf).cpu().tolist())
         m["loss"].extend(r5(x) for x in torch.stack(ls_buf).cpu().tolist())
         adv_steps_sum = float(adv_steps_sum.cpu())
         diff_steps_sum = float(diff_steps_sum.cpu())
+        adv_steps_cen_sum = float(adv_steps_cen_sum.cpu())
+        diff_steps_cen_sum = float(diff_steps_cen_sum.cpu())
 
         dWe = W.detach() - W_start
         tot_e, adv_e, diff_e = norm_sq_decomposition(W_start, dWe)
+        Wc_start, dWce = center_rows(W_start), center_rows(dWe)
+        tot_ec, adv_ec, diff_ec = norm_sq_decomposition(Wc_start, dWce)
         m["ep_rho_disp_global"].append(r5(rho_global(dWe, W_start)))
         m["ep_rho_disp_row"].append(r5(rho_row(dWe, W_start)))
-        m["ep_rho_disp_centered"].append(
-            r5(rho_global(center_rows(dWe), center_rows(W_start))))
+        m["ep_rho_disp_centered"].append(r5(rho_global(dWce, Wc_start)))
         m["ep_dw2_total"].append(r5(tot_e))
         m["ep_adv_epoch"].append(r5(adv_e))
         m["ep_diff_epoch"].append(r5(diff_e))
         m["ep_adv_steps"].append(r5(adv_steps_sum))
         m["ep_diff_steps"].append(r5(diff_steps_sum))
+        m["ep_dw2_centered"].append(r5(tot_ec))
+        m["ep_adv_epoch_centered"].append(r5(adv_ec))
+        m["ep_diff_epoch_centered"].append(r5(diff_ec))
+        m["ep_adv_steps_centered"].append(r5(adv_steps_cen_sum))
+        m["ep_diff_steps_centered"].append(r5(diff_steps_cen_sum))
         m["ep_shift_frac"].append(r5(shift_fraction(W)))
         m["ep_w_norm_centered"].append(r5(float(center_rows(W.detach()).norm())))
 

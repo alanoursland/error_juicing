@@ -1,0 +1,26 @@
+# References
+
+- Deng, J., Guo, J., Xue, N., and Zafeiriou, S. (2019). ArcFace: Additive angular margin loss for deep face recognition. *CVPR*, pp. 4690–4699.
+- Guo, C., Pleiss, G., Sun, Y., and Weinberger, K. Q. (2017). On calibration of modern neural networks. *ICML*, PMLR 70, pp. 1321–1330.
+- Gupta, A., Ramanath, R., Shi, J., Ramachandran, A., Zhou, S., Zhou, M., and Keerthi, S. S. (2021). Logit attenuating weight normalization. *arXiv preprint arXiv:2108.05839*.
+- Heo, B., Chun, S., Oh, S. J., Han, D., Yun, S., Kim, G., Uh, Y., and Ha, J.-W. (2021). AdamP: Slowing down the slowdown for momentum optimizers on scale-invariant weights. *ICLR*.
+- Ji, Z., and Telgarsky, M. (2019). The implicit bias of gradient descent on nonseparable data. *COLT*, PMLR 99, pp. 1772–1798.
+- Lee, H., Basil, M., Liu, Y., and Gore, J. (2026). Optimizer-dependent training dynamics converge to the same one-third optimal data scaling. *arXiv preprint arXiv:2609.37745*.
+- Lyu, K., and Li, J. (2020). Gradient descent maximizes the margin of homogeneous neural networks. *ICLR*.
+- Mukhoti, J., Kulharia, V., Sanyal, A., Golodetz, S., Torr, P. H. S., and Dokania, P. K. (2020). Calibrating deep neural networks using focal loss. *NeurIPS*, vol. 33, pp. 15288–15299.
+- Müller, R., Kornblith, S., and Hinton, G. E. (2019). When does label smoothing help? *NeurIPS*, vol. 32.
+- Oursland, A. (2024a). Interpreting neural networks through Mahalanobis distance. *arXiv preprint arXiv:2410.19352*.
+- Oursland, A. (2024b). Neural networks use distance metrics. *arXiv preprint arXiv:2411.17932*.
+- Oursland, A. (2025a). Neural networks learn distance metrics. *arXiv preprint arXiv:2502.02103*.
+- Oursland, A. (2025b). Gradient descent as implicit EM in distance-based neural models. *arXiv preprint arXiv:2512.24780*.
+- Oursland, A. (2026). Deriving decoder-free sparse autoencoders from first principles. *arXiv preprint arXiv:2601.06478*.
+- Poggio, T., Banburski, A., and Liao, Q. (2020). Theoretical issues in deep networks. *Proceedings of the National Academy of Sciences*, 117(48), pp. 30039–30045.
+- Prieto, L., Barsbey, M., Mediano, P. A. M., and Birdal, T. (2025). Grokking at the edge of numerical stability. *ICLR*.
+- Ranjan, R., Castillo, C. D., and Chellappa, R. (2017). $L_2$-constrained softmax loss for discriminative face verification. *arXiv preprint arXiv:1703.09507*.
+- Soudry, D., Hoffer, E., Nacson, M. S., Gunasekar, S., and Srebro, N. (2018). The implicit bias of gradient descent on separable data. *Journal of Machine Learning Research*, 19(70), pp. 1–57.
+- Tian, J., Yung, D., Hsu, Y.-C., and Kira, Z. (2021). A geometric perspective towards neural calibration via sensitivity decomposition. *NeurIPS*, vol. 34, pp. 26358–26369.
+- Tiwari, S., Chauhan, A., and Singh, M. (2026). Radial suppression accelerates algorithmic generalization: A geometric analysis of delayed generalization. *arXiv preprint arXiv:2606.32000*.
+- Wan, R., Zhu, Z., Zhang, X., and Sun, J. (2021). Spherical motion dynamics: Learning dynamics of normalized neural network using SGD and weight decay. *NeurIPS*, vol. 34, pp. 6380–6391.
+- Wang, F., Xiang, X., Cheng, J., and Yuille, A. L. (2017). NormFace: $L_2$ hypersphere embedding for face verification. *ACM Multimedia*, pp. 1041–1049.
+- Wang, H., Wang, Y., Zhou, Z., Ji, X., Gong, D., Zhou, J., Li, Z., and Liu, W. (2018). CosFace: Large margin cosine loss for deep face recognition. *CVPR*, pp. 5265–5274.
+- Wei, H., Xie, R., Cheng, H., Feng, L., An, B., and Li, Y. (2022). Mitigating neural network overconfidence with logit normalization. *ICML*, PMLR 162, pp. 23631–23644.

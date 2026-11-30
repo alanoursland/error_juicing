@@ -98,6 +98,21 @@ qualitative changes; the bias-free canonical setting is not load-bearing.
    predicted per-component volume drift; it exists (gap > 0 everywhere) but is
    an order of magnitude smaller than the global channel on this task.
 
+## Follow-up: frozen-checkpoint batch-averaging vs. moving trajectory (`src/e1_batch_curve.py`)
+
+To separate static minibatch noise cancellation from intra-epoch trajectory motion, we froze each seed's epoch-149 checkpoint, averaged minibatch gradients over $m \in \{1, 2, 4, 8, 16, 32, 64, 128, 256, 468\}$ random minibatches (20 dataset permutations per seed), and compared that curve against the moving-trajectory SGD displacement $W_m - W_0$ over $m$ consecutive steps in epochs 140–149 (`results/e1/batch_curve.json`, now Panel B of `reports/fig_e1_thesis.png`):
+
+| $m$ | Frozen avg (raw) | Frozen avg ($W_c$) | Moving traj (raw) | Moving traj ($W_c$) |
+|---:|---:|---:|---:|---:|
+| 1 | 0.00159 | 0.00159 | 0.00151 | 0.00151 |
+| 16 | 0.01951 | 0.01956 | 0.01783 | 0.01787 |
+| 64 | 0.07397 | 0.07414 | 0.10060 | 0.10084 |
+| 128 | 0.14237 | 0.14271 | 0.20402 | 0.20451 |
+| 256 | 0.26362 | 0.26424 | 0.49373 | 0.49491 |
+| 468 | 0.38020 | 0.38108 | 0.84037 | 0.84238 |
+
+Through $m = 16$, static noise averaging and moving SGD displacement match closely. Above $m = 32$, static averaging saturates at the checkpoint's full-batch gradient ($0.380 \pm 0.085$), while moving SGD climbs to $0.840 \pm 0.020$, isolating intra-epoch trajectory cancellation of tangential steps. Row-centering $W_c = W - \mathbf{1}\bar{w}^\top$ agrees within $0.002$ everywhere.
+
 ## Verdict for the paper
 
 The thesis figure works, with ρ_disp as the headline curve, ρ_full and the

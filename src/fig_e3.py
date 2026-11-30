@@ -59,13 +59,13 @@ for (opt, lr), ms in sorted(runs.items()):
 
 x = np.arange(len(labels))
 w = 0.27
-axB.bar(x - w, adv_m, w, label=r"advection $2\langle W,\Delta W_{\mathrm{ep}}\rangle$", color="C0")
-axB.bar(x, diff_m, w, label=r"diffusion $\|\Delta W_{\mathrm{ep}}\|^2$", color="C3")
+axB.bar(x - w, adv_m, w, label=r"linear drift $2\langle W,\Delta W_{\mathrm{ep}}\rangle$", color="C0")
+axB.bar(x, diff_m, w, label=r"quadratic $\|\Delta W_{\mathrm{ep}}\|^2$", color="C3")
 axB.bar(x + w, tot_m, w, label=r"net $\Delta\|W\|^2/\mathrm{ep}$", color="0.35")
 axB.axhline(0, color="k", lw=0.7)
 axB.set_xticks(x, labels, fontsize=7)
 axB.set_ylabel(r"$\Delta\|W\|_F^2$ / epoch (last 25%)")
-axB.set_title("B. Measured epoch advection vs. diffusion")
+axB.set_title("B. Linear radial drift vs. quadratic energy")
 axB.legend(fontsize=7)
 
 for (opt, lr), ms in sorted(runs.items()):

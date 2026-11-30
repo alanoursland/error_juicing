@@ -6,7 +6,7 @@ We compare six arms, changing one component at a time relative to an unregulariz
 1. *Baseline:* cross-entropy with zero weight decay.
 2. *Weight decay:* cross-entropy with $L_2$ weight decay $5 \times 10^{-4}$.
 3. *Focal loss:* focal loss with $\gamma = 3$ (Mukhoti et al., 2020), zero weight decay.
-4. *Label smoothing:* cross-entropy with smoothing $\epsilon = 0.1$ (M\"uller et al., 2019), zero weight decay.
+4. *Label smoothing:* cross-entropy with smoothing $\epsilon = 0.1$ (Müller et al., 2019), zero weight decay.
 5. *LogitNorm:* cross-entropy on $z / (\tau \|z\|_2)$ with $\tau = 0.04$ (Wei et al., 2022), zero weight decay.
 6. *Joint train-time temperature:* cross-entropy on $z / \exp(\log T)$ where scalar $\log T$ is optimized jointly with network weights on the training set for epochs 0 to 79 and frozen for epochs 80 to 159 (a diagnostic scale-relocation arm rather than post-hoc temperature scaling).
 
@@ -56,4 +56,4 @@ The following analysis is exploratory and post-hoc relative to our original mono
 
 *Table 6.* Held-out 5k post-hoc temperature scaling on deployed logits $z_{\mathrm{dep}}$ (3-seed mean $\pm$ std).
 
-Single-scalar temperature scaling reduces held-out 5k ECE by $54\%$ to $85\%$ across all six arms ($63\%$ to $90\%$ on the full 10k diagnostic split). On the overconfident side ($T^*_{\mathrm{dep}} > 1$), the five arms are strictly monotone in $|\log T^*_{\mathrm{dep}}|$ (exploratory Spearman $+1.000$), ordering weight decay, focal loss, joint temperature, baseline, and LogitNorm identically by scale gap and deployed ECE. Label smoothing is the sole under-confident arm ($T^*_{\mathrm{dep}} = 0.79$) and leaves the largest post-temperature ECE residual ($0.0213 \pm 0.0009$, compared with $0.0082\text{–}0.0095$ for baseline, joint temperature, and weight decay, and $0.0149\text{–}0.0171$ for focal loss and LogitNorm), reflecting changes to the predictive distribution that a single global scalar does not remove.
+Single-scalar NLL-fitted temperature scaling reduces held-out 5k ECE by $54\%$ to $85\%$ across all six arms ($63\%$ to $90\%$ on the full 10k diagnostic split). On the overconfident side ($T^*_{\mathrm{dep}} > 1$), the five arms are strictly monotone in $|\log T^*_{\mathrm{dep}}|$ (exploratory Spearman $+1.000$), ordering weight decay, focal loss, joint temperature, baseline, and LogitNorm identically by scale gap and deployed ECE. Label smoothing is the sole under-confident arm ($T^*_{\mathrm{dep}} = 0.79$) and leaves the largest post-temperature ECE residual ($0.0213 \pm 0.0009$, compared with $0.0082\text{–}0.0095$ for baseline, joint temperature, and weight decay, and $0.0149\text{–}0.0171$ for focal loss and LogitNorm). Because $T^*_{\mathrm{dep}}$ minimizes NLL while evaluation uses 15-bin ECE, these post-temperature numbers measure the residual left by standard NLL-fitted temperature scaling rather than an irreducible minimum across all possible recalibrators.

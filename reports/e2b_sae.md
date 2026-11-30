@@ -88,3 +88,31 @@ SGD's $73\times$).
 | 0.03 | +216.7 ± 48.0 | 0.7536 ± 0.073 | 0.7530 |
 | 0.1 | +191.0 ± 20.4 | 0.7974 ± 0.018 | 0.7974 |
 | [constrained Adam] | −305.3 ± 0.3 | 0.9358 ± 0.002 | 0.9348 |
+
+## Follow-up: exact endpoint norm-matched attribution & 2×2 probe ablation (`src/e2b_endpoint_rescale.py`)
+
+Evaluated on frozen unconstrained endpoints (`results/e2b/endpoint_rescale.json`, 3-seed means over 60k examples, batch 128):
+
+| Frozen endpoint | Eval norm | Total | LSE | Var | TC | Units var < 1e-4 |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline Adam | 1479 (native) | −998.85 | −493.14 | −559.22 | 53.50 | 0.00 |
+| Baseline SGD | 335 (native) | −777.40 | −498.06 | −333.40 | 54.07 | 3.33 |
+| Baseline Adam | 335 (SGD norm) | −809.95 | −494.27 | −369.19 | 53.50 | 0.00 |
+| Baseline SGD | 1479 (Adam norm) | −956.79 | −497.42 | −513.42 | 54.07 | 3.33 |
+| Baseline Adam | 4.6 (init norm) | −290.19 | −522.76 | +179.06 | 53.50 | 0.00 |
+| Baseline SGD | 4.6 (init norm) | −277.66 | −518.13 | +186.40 | 54.07 | 3.33 |
+
+- Rescaling Adam down to SGD's norm cuts the native `221.45` gap to `32.55` (**85.3%** removed without retraining); exact variance shift `+190.03` matches asymptotic `-2K log(alpha) = +190.03` identically (`0.00` dead units).
+- Rescaling SGD up to Adam's norm yields `-180.02` vs `-190.03` because `3.33` units have `var < 1e-4`.
+- Rescaling both to init norm `4.6` cuts the gap to `12.53` (**94.3%** removed) and lowers Adam's LSE from `-493.14` to `-522.76`.
+
+### 2×2 linear probe ablation (3-seed means)
+
+| arm | raw Adam | std Adam | raw L-BFGS | std L-BFGS |
+|---|---:|---:|---:|---:|
+| base_adam | 0.8937 | 0.9326 | 0.9334 | 0.9339 |
+| base_sgd | 0.9214 | 0.9366 | 0.9365 | 0.9366 |
+| cons_adam | 0.9345 | 0.9355 | 0.9352 | 0.9363 |
+| cons_sgd | 0.9322 | 0.9332 | 0.9331 | 0.9339 |
+
+Either feature standardization (`0.8937 -> 0.9326`) or L-BFGS convergence (`0.8937 -> 0.9334`) independently eliminates the entire 4% drop on `base_adam`.

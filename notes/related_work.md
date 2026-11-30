@@ -14,7 +14,7 @@ gradient–responsibility identity derives it rather than observes it.
 - Mukhoti, Kulharia, Sanyal, Golodetz, Torr, Dokania (2020), *Calibrating Deep
   Neural Networks using Focal Loss*. Observed: cross-entropy induces weight
   magnification; focal loss damps it (and explicitly cites Guo et al. 2017).
-- Bai, Mei, Wang, Xiong (2021), *A Geometric Perspective towards Neural
+- Tian, Yung, Hsu, Kira (NeurIPS 2021), *A Geometric Perspective towards Neural
   Calibration via Sensitivity Decomposition* (arXiv:2110.14577). Decomposes
   softmax sensitivity into norm and angular components and links norm growth to
   miscalibration. Closest geometric neighbor to our E4 analysis; our additions
